@@ -8,6 +8,22 @@ DOCUMENT_ID_MAP = {
     "mfa_enrollment_and_recovery": "KB-IAM-0015",
     "vpn_troubleshooting": "KB-NET-0042",
     "software_requests_and_installation": "KB-SW-0008",
+    "outlook_email_troubleshooting": "KB-COL-0050",
+    "teams_meetings_audio_video": "KB-COL-0051",
+    "onedrive_sharepoint_sync_and_recovery": "KB-COL-0052",
+    "wifi_dns_connectivity": "KB-NET-0043",
+    "laptop_performance_updates_and_storage": "KB-EUC-0030",
+    "printer_and_secure_printing": "KB-EUC-0031",
+    "browser_sso_and_certificate_errors": "KB-IAM-0028",
+    "github_git_access_and_authentication": "KB-ENG-0020",
+    "access_requests_and_approvals": "KB-IAM-0027",
+    "caller_identity_verification": "KB-SD-0003",
+    "information_security_policy": "POL-SEC-001",
+    "acceptable_use_and_remote_work_policy": "POL-SEC-007",
+    "data_classification_and_sharing_policy": "POL-DATA-002",
+    "approved_ai_tools_and_data_policy": "POL-AI-001",
+    "phishing_and_security_incident_reporting": "KB-SEC-0060",
+    "employee_onboarding_offboarding_it": "KB-HRIT-0001",
 }
 GROUPS = ("policy_citations", "clarification", "ticket_creation", "ownership", "closure_permissions", "failure_handling", "scope")
 

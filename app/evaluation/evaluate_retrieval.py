@@ -3,19 +3,14 @@ import json
 from pathlib import Path
 
 from app.retrieval.search_knowledge import search_knowledge
+from app.evaluation.scoring import DOCUMENT_ID_MAP
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parents[2]
 TEST_FILE = BASE_DIR / "evals" / "test_cases.json"
 RESULT_FILE = BASE_DIR / "evals" / "retrieval_results.json"
 
-# Convert Pinecone document IDs into knowledge-base IDs
-DOCUMENT_ID_MAP = {
-    "password_reset_and_unlock": "KB-IAM-0011",
-    "mfa_enrollment_and_recovery": "KB-IAM-0015",
-    "vpn_troubleshooting": "KB-NET-0042",
-    "software_requests_and_installation": "KB-SW-0008",
-}
+# Share filename-to-policy IDs with answer evaluation to keep both consistent.
 
 
 def load_test_cases():

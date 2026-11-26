@@ -8,6 +8,12 @@ This local development project uses a **synthetic Meridian Logistics knowledge
 base**. The completed historical knowledge benchmark scored **83/98 passed,
 15 failed**; its strict quality gate fails. It is not production-certified.
 
+The local knowledge base now contains **20 documents**, including collaboration,
+network, device, developer-access, security, data-handling and AI-use guidance.
+See the [knowledge-base catalog](docs/knowledge-base-catalog.md) for scope,
+sources, sample questions and indexing instructions. New documents do not change
+the frozen historical benchmark; the expanded corpus needs separate live evaluation.
+
 ## Features
 
 - Employees sign in with email/password and search, rename, archive and reopen

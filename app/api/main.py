@@ -1,6 +1,7 @@
 from uuid import uuid4
 from hashlib import sha256
 import json
+import logging
 from typing import Literal
 from fastapi import FastAPI, Header, HTTPException, Path, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +17,9 @@ from app.services.conversation_history import ConversationHistory
 from app.api.admin import router as admin_router
 from app.api.admin_chat import create_router as admin_chat_router
 from app.services.admin_actions import AdminActionStore
+from app.services.llm_provider import LLMProviderError
+from app.services.model_output import ModelOutputError
+from app.services.stage_diagnostics import capture_stages, finalize_stages
 from app.api.browser_auth import router as browser_auth_router
 
 app = FastAPI(title="IT Support Copilot API", version="1.0.0")
@@ -161,12 +165,39 @@ def ask_question(request: QuestionRequest, authorization: str | None = Header(de
         raise HTTPException(status_code=409, detail="Restore this conversation before continuing it")
     request_id = request.request_id or str(uuid4())
     message_id = sha256(json.dumps([thread_id, request_id]).encode()).hexdigest()
-    result = agent.invoke(
-        {"question": request.question, "messages": [HumanMessage(content=request.question, id=message_id)]},
-        config={"configurable": {"thread_id": f"{scope}:{thread_id}"}},
-        context=MeridianContext(employee_api_key=credential, operator_role=identity["role"]),
-    )
+    records, result, outcome = [], {}, 'error'
+    try:
+        with capture_stages(records):
+            result = agent.invoke(
+                {"question": request.question, "messages": [HumanMessage(content=request.question, id=message_id)]},
+                config={"configurable": {"thread_id": f"{scope}:{thread_id}"}},
+                context=MeridianContext(employee_api_key=credential, operator_role=identity["role"]),
+            )
+        outcome = result.get('status', 'unknown')
+    except ModelOutputError:
+        outcome = 'invalid_model_output'
+        raise HTTPException(status_code=503, detail='The AI returned an invalid response. Please try again later.',
+                            headers={'Cache-Control': 'no-store', 'X-Copilot-Error': 'invalid_model_output', 'X-Request-ID': request_id}) from None
+    except LLMProviderError as error:
+        limited = error.status_code == 429
+        outcome = 'provider_limited' if limited else 'provider_unavailable'
+        raise HTTPException(
+            status_code=429 if limited else 503,
+            detail="The AI provider's usage limit has been reached. Please try again later." if limited
+                   else "The AI provider is temporarily unavailable. Please try again later.",
+            headers={"Cache-Control": "no-store", 'X-Request-ID': request_id},
+        ) from None
+    finally:
+        fields = ('stage', 'component', 'status', 'provider', 'model', 'request_count',
+                  'elapsed_seconds', 'timeout_category', 'http_status', 'validation_code')
+        logging.getLogger('uvicorn.error').info('copilot_request %s', json.dumps({
+            'request_id': request_id, 'status': outcome,
+            'rejection_reasons': result.get('generation_diagnostics', {}).get('validation', {}).get('rejection_reasons', []),
+            'stages': [{key: event.get(key) for key in fields} for event in finalize_stages(records)],
+        }))
     response = {"question": request.question, "answer": result["answer"], "sources": result.get("sources", []), "status": result.get("status", "unknown"), "thread_id": thread_id, "request_id": request_id}
+    if result.get('reference_passages'):
+        response['reference_passages'] = result['reference_passages']
     if result.get("status") == "admin_confirmation_required" and result.get("admin_proposal"):
         if identity["role"] != "admin" or "id" not in identity:
             raise HTTPException(status_code=403, detail="Administrator access required")

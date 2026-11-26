@@ -105,9 +105,12 @@ Vertex AI OAuth authentication.
 - Override differences explicitly with `--token-parameter max_completion_tokens`
   or `--temperature-mode send` / `--temperature-mode omit`.
 - `LLM_TIMEOUT_SECONDS` defaults to 30 (1–300 supported).
-- The adapter does not retry, fall back to another model/provider, or automatically
-  restart live evaluations. A 429 remains an evaluation error; the runner stops
-  and preserves reports. Allowed reset headers are retained without provider bodies.
+- The adapter retries the identical model HTTP request at most once for 502/503/504,
+  after 0.5 seconds. It never retries 429, authentication errors or transport
+  timeouts, switches providers automatically, or re-executes business tools.
+  The readiness gate explicitly disables retries to preserve its one-request contract.
+  A 429 stops paced live reliability checks and preserves their report. Allowed
+  reset headers are retained without provider bodies.
 - Provider errors omit raw response bodies and credentials. Cloud profile URLs
   are pinned; use `compatible` with its own `LLM_API_KEY` for custom endpoints.
 - Existing citation safeguards still reject incomplete or unsupported attribution.

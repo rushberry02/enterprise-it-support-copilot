@@ -113,11 +113,12 @@ class ClaimVerificationTests(unittest.TestCase):
             for value in ('supported', 'unsupported', 'insufficient_evidence'):
                 with self.subTest(module=module.__name__, value=value), \
                      patch.object(module.client.chat.completions, 'create', return_value=response(json.loads(self.raw))) as generation, \
-                     patch.object(claim_verifier.client.chat.completions, 'create', return_value=response({'verdicts': [verdict(value=value)]})) as verification, \
+                     patch.object(claim_verifier.client.chat.completions, 'create', return_value=response({'verdicts': [verdict(value=value)],
+                         'answer_quality': {'uses_available_evidence': True, 'omitted_evidence': []}})) as verification, \
                      redirect_stdout(io.StringIO()):
                     result = generate('How long?', inputs)
-                generation.assert_called_once()
-                verification.assert_called_once()
+                self.assertEqual(generation.call_count, 1 if value == 'supported' else 2)
+                self.assertEqual(verification.call_count, 1 if value == 'supported' else 2)
                 self.assertEqual(result.get('grounded', True), value == 'supported')
                 if value != 'supported':
                     self.assertEqual(result['sources'], [])

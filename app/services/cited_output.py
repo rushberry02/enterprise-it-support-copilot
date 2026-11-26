@@ -4,30 +4,28 @@ import re
 
 
 def output_response_format(source_count):
+    return constrained_response_format({
+        'type': 'object', 'additionalProperties': False, 'required': ['claims'],
+        'properties': {'claims': {'type': 'array', 'items': {
+            'type': 'object', 'additionalProperties': False, 'required': ['text', 'source_ids'],
+            'properties': {'text': {'type': 'string'}, 'source_ids': {'type': 'array',
+                'items': {'type': 'integer', 'enum': list(range(1, source_count + 1))}}},
+        }}},
+    }, 'cited_answer')
+
+
+def constrained_response_format(schema, name):
     """Use constrained decoding only on explicitly supported provider/models."""
     from app.services.llm_provider import get_config
     config = get_config(require_key=False)
-    if config.provider != 'groq' or config.model not in {'openai/gpt-oss-20b', 'openai/gpt-oss-120b'}:
+    supported = ((config.provider == 'groq' and config.model in {'openai/gpt-oss-20b', 'openai/gpt-oss-120b'})
+                 or (config.provider == 'gemini' and config.model == 'gemini-3.5-flash-lite'))
+    if not supported:
         return {'type': 'json_object'}
     return {
         'type': 'json_schema',
         'json_schema': {
-            'name': 'cited_answer', 'strict': True,
-            'schema': {
-                'type': 'object', 'additionalProperties': False,
-                'required': ['claims'],
-                'properties': {'claims': {
-                    'type': 'array', 'items': {
-                        'type': 'object', 'additionalProperties': False,
-                        'required': ['text', 'source_ids'],
-                        'properties': {
-                            'text': {'type': 'string'},
-                            'source_ids': {'type': 'array', 'items': {
-                                'type': 'integer', 'enum': list(range(1, source_count + 1))}},
-                        },
-                    },
-                }},
-            },
+            'name': name, 'strict': True, 'schema': schema,
         },
     }
 
@@ -46,6 +44,19 @@ def output_instructions(source_count):
         'by the referenced source content. Do not add a source just to increase coverage. '
         'When distinct policies apply, explain the relevant constraints and attribute '
         'each to its actual supporting source. Do not invent facts to fill gaps. '
+        'Keep each claim focused on one supported point and preserve all source '
+        'conditions. Never add an unstated approval, recipient, deadline or procedure. '
+        'A question can be partly answerable even when its exact yes/no decision '
+        'is not stated. First explain the useful facts, applicable conditions and '
+        'exceptions that the passages DO establish. Then identify only the specific '
+        'remaining uncertainty. '
+        'Prioritize facts matching conditions or alternatives the user explicitly '
+        'describes; a generic default procedure alone may miss their actual situation. '
+        'Never claim that the knowledge base contains no information when useful '
+        'partial evidence exists. Scope uncertainty '
+        'to these supplied passages, not the entire knowledge base. Do not infer the '
+        'converse of a conditional rule: a requirement under one condition does not '
+        'prove either a requirement or an exemption under a different condition. '
         'If no supported claim is possible, return {"claims":[]}.'
     )
 

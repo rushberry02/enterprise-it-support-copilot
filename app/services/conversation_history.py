@@ -24,6 +24,7 @@ class ConversationHistory:
                 "content": str(message.content),
                 "sources": metadata.get("sources", []),
                 "status": metadata.get("status", "unknown"),
+                **({'reference_passages': metadata['reference_passages']} if metadata.get('reference_passages') else {}),
             })
         return result
 

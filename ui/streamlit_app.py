@@ -45,10 +45,11 @@ def show_sources(sources):
     if sources:
         with st.expander("View Sources"):
             for source in sources:
+                label = f"Source {source['source_id']}" if source.get('source_id') is not None else 'Source'
                 if source.get("url"):
-                    st.markdown(f"- [{source.get('title', 'Source')}]({source['url']})")
+                    st.markdown(f"- **{label}**: [{source.get('title', 'Source')}]({source['url']})")
                 elif source.get("document"):
-                    st.write(f"- {source['document']} (Section: {source.get('section', 'N/A')})")
+                    st.write(f"{label}: {source['document']} (Section: {source.get('section', 'N/A')})")
 
 
 def history_get(url, params=None):
@@ -61,6 +62,15 @@ def history_get(url, params=None):
             st.rerun()
     response.raise_for_status()
     return response.json()
+
+
+def show_reference_passages(passages):
+    if passages:
+        with st.expander('Read source passages (not a verified AI answer)'):
+            st.caption('These are retrieved document excerpts. The generated answer was withheld; these passages have not been verified as a complete answer to your question.')
+            for passage in passages:
+                st.write(passage.get('document') or passage.get('title') or 'Retrieved source')
+                st.text(passage.get('text', ''))
 
 
 def api_request(method, path, *, params=None, body=None):
@@ -264,6 +274,7 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
         show_sources(message.get("sources", []))
+        show_reference_passages(message.get('reference_passages', []))
 
 if session["user"].get("role") == "admin" and not st.session_state.get("conversation_archived", False):
     render_admin_actions(api_request, st.session_state.thread_id)
@@ -290,12 +301,18 @@ if question := st.chat_input("Ask your IT support question...", disabled=st.sess
                 answer = result["answer"]
                 sources = result.get("sources", [])
                 status = result.get("status", "unknown")
-            except requests.RequestException:
-                answer = "The service could not confirm a result. Check your tickets before repeating a request that creates or closes one."
-                sources, status = [], "error"
+                references = result.get('reference_passages', [])
+            except requests.RequestException as error:
+                if getattr(getattr(error, "response", None), "status_code", None) == 429:
+                    answer = "The AI provider's usage limit has been reached. Please try again later. If you requested a ticket change, check your tickets before repeating that action."
+                else:
+                    answer = "The service could not complete your request. Please try again shortly. If you requested a ticket change, check your tickets before repeating that action."
+                sources, status, references = [], "error", []
         st.markdown(answer)
         show_sources(sources)
-        st.session_state.messages.append({"role": "assistant", "content": answer, "sources": sources, "status": status})
+        show_reference_passages(references)
+        st.session_state.messages.append({"role": "assistant", "content": answer, "sources": sources, "status": status,
+                                          **({'reference_passages': references} if references else {})})
         try:
             load_history_index()
         except requests.RequestException:

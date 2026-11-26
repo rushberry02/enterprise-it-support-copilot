@@ -30,8 +30,9 @@ def extract_section(text: str, start_index: int, chunk_text: str) -> str:
         chunk_text
     )
 
-    # Prefer the first heading inside the current chunk.
-    if headings_inside_chunk:
+    # A paragraph/list continuing from an earlier section belongs to that
+    # section, not to the next heading that happens to occur later in the chunk.
+    if headings_inside_chunk and re.match(r'^#{1,6}\s+', chunk_text.lstrip()):
         return headings_inside_chunk[0].strip()
 
     return previous_heading

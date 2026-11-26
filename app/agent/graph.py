@@ -25,6 +25,7 @@ def save_response(state: AgentState) -> dict:
     return {
         "messages": [AIMessage(content=state["answer"], additional_kwargs={
             "sources": state.get("sources", []), "status": state.get("status", "unknown"),
+            **({'reference_passages': state['reference_passages']} if state.get('reference_passages') else {}),
         })]
     }
 
@@ -32,13 +33,18 @@ def save_response(state: AgentState) -> dict:
 def credential_boundary(state: AgentState) -> dict:
     blocked = requires_credential_refusal(state['question'], state.get('credential_request_blocked', False))
     if not blocked:
-        return {'credential_request_blocked':False}
+        # Checkpoint history persists; evidence and outcomes belong to this turn.
+        return {'credential_request_blocked': False, 'retrieved_chunks': [], 'raw_retrieved_chunks': [],
+                'grading_result': {}, 'web_results': [], 'web_grading_result': {}, 'classification': {},
+                'generation_diagnostics': {}, 'meridian_handled': False, 'meridian_tools': [],
+                'admin_proposal': None, 'sources': [], 'reference_passages': [], 'answer': '', 'status': 'pending',
+                'contextual_question': state['question']}
     return {'credential_request_blocked':True, 'answer':REFUSAL,
             'status':'insufficient_context', 'sources':[], 'retrieved_chunks':[],
             'raw_retrieved_chunks':[],
             'web_results':[], 'grading_result':{}, 'web_grading_result':{},
             'generation_diagnostics':{}, 'classification':{},
-            'meridian_handled':False, 'meridian_tools':[], 'admin_proposal':None}
+            'meridian_handled':False, 'meridian_tools':[], 'admin_proposal':None, 'reference_passages':[]}
 
 
 def route_after_credential_boundary(state):
@@ -60,7 +66,7 @@ def get_contextual_question(state: AgentState) -> str:
 
     for message in recent_messages:
         role = "User" if message.type == "human" else "Assistant"
-        conversation.append(f"{role}: {safe_history_content(message)}")
+        conversation.append(f"{role}: {safe_history_content(message)[:500]}")
 
     context = "\n".join(conversation)
 
@@ -75,13 +81,12 @@ def retrieve_documents(state: AgentState) -> dict:
 
         contextual_question = get_contextual_question(state)
 
-        additional_queries = [
-            "What company policy applies to the issue described?",
-            "What troubleshooting steps or approved procedures apply?"
-        ]
+        # Search the current request first. History is one bounded auxiliary
+        # query, never a replacement for the latest topic or generic filler.
+        additional_queries = [contextual_question] if contextual_question != state['question'] else None
 
         retrieved_chunks = search_knowledge(
-            contextual_question,
+            state['question'],
             top_k=5,
             additional_queries=additional_queries
         )
@@ -102,7 +107,8 @@ def grade_documents(state:AgentState)->dict:
     with stage('relevance_grading', component='internal', llm=True):
         grading_result = grade_retrieval(
             question,
-            retrieved_chunks
+            retrieved_chunks,
+            current_question=state['question'],
         )
 
     relevant_chunks = grading_result["relevant_chunks"]
@@ -118,7 +124,6 @@ def classify_question_node(state:AgentState):
     with stage('classification', component='question_routing', llm=True):
         classification=classify_question(question)
     print("Question Category:",classification["category"])
-    print("Classification reason:", classification["reason"])
 
     return {
         "classification":classification
@@ -153,17 +158,18 @@ def grade_web_results_node(state: AgentState):
         )
 
     print("Web results relevant:", grading_result["relevant"])
-    print("Grading reason:", grading_result["reason"])
 
     return {
-        "web_grading_result": grading_result
+        "web_grading_result": {key: value for key, value in grading_result.items() if key != 'relevant_results'},
+        "web_results": grading_result.get('relevant_results', []),
     }
 
 def web_generate_node(state: AgentState):
 
     result = generate_web_answer(
     question=state.get("contextual_question", state["question"]),
-    web_results=state["web_results"]
+    web_results=state["web_results"],
+    current_question=state["question"],
 )
 
     return {
@@ -171,6 +177,7 @@ def web_generate_node(state: AgentState):
         "sources": result["sources"],
         "status": "answered_web" if result.get('grounded', True) else "insufficient_context",
         "generation_diagnostics": result.get('generation_diagnostics', {}),
+        "reference_passages": result.get('reference_passages', []),
     }
 
 def route_after_web_grading(state:AgentState):
@@ -214,7 +221,8 @@ def generate_response(state: AgentState) -> dict:
 
     result = generate_answer(
     state.get("contextual_question", state["question"]),
-    state["retrieved_chunks"]
+    state["retrieved_chunks"],
+    current_question=state["question"],
 )
 
     return {
@@ -222,6 +230,7 @@ def generate_response(state: AgentState) -> dict:
         "sources": result["sources"],
         "status": "answered" if result.get('grounded', True) else "insufficient_context",
         "generation_diagnostics": result.get('generation_diagnostics', {}),
+        "reference_passages": result.get('reference_passages', []),
     }
 
 #Node4 Handle insufficient internal knowledge

@@ -33,7 +33,7 @@ class TemporaryAccessPassTraceTests(unittest.TestCase):
         cls.chunk = {**local, 'id': local['chunk_id']}
 
     def trace(self, candidate, finish='stop'):
-        grader = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({'relevant':True, 'reason':'The supplied section gives the TAP lifetime.', 'missing_information':''})))])
+        grader = SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop', message=SimpleNamespace(content=json.dumps({'grades':[{'chunk_index':0,'contribution':'direct_answer', 'reason':'The supplied section gives the TAP lifetime.', 'missing_information':''}]})))])
         response = SimpleNamespace(model='offline-fixture', usage=SimpleNamespace(prompt_tokens=100, completion_tokens=800 if finish == 'length' else 30, completion_tokens_details=SimpleNamespace(reasoning_tokens=790 if finish == 'length' else 0)), choices=[SimpleNamespace(message=SimpleNamespace(content=candidate), finish_reason=finish)])
         search = Mock(return_value=[self.chunk])
         # Import interception prevents Pinecone client/index initialization as well

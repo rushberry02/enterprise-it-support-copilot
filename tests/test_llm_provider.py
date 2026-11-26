@@ -124,7 +124,8 @@ class ProviderProtocolTests(unittest.TestCase):
                 if 'claim-support verifier' in json.loads(request.content)['messages'][0]['content']:
                     return httpx.Response(200,json=response(json.dumps({'verdicts': [{
                         'claim_id': 1, 'verdict': 'supported',
-                        'evidence': [{'source_id': 1, 'excerpt': 'A pass lasts 8 hours.'}]}]})))
+                        'evidence': [{'source_id': 1, 'excerpt': 'A pass lasts 8 hours.'}]}],
+                        'answer_quality': {'uses_available_evidence': True, 'omitted_evidence': []}})))
                 return httpx.Response(200,json=response(candidate))
             with patch('app.services.llm_provider.get_config',return_value=config('gemini')), patch('app.services.llm_provider.httpx.Client',side_effect=lambda **kw: original(transport=httpx.MockTransport(handle),**kw)), redirect_stdout(io.StringIO()):
                 result=generate_response({'question':'How long?', 'retrieved_chunks':[{'id':'fixture','source':'fixture.md','text':'A pass lasts 8 hours.'}]})
@@ -206,6 +207,8 @@ class AsyncProviderTests(unittest.IsolatedAsyncioTestCase):
             calls=None
             if step <= 2:
                 calls=[{'id':f'call-{step}','type':'function','function':{'name':'get_current_employee' if step==1 else 'list_tickets','arguments':'{}'},'extra_content':{'google':{'thought_signature':f'opaque-signature-{step}'}}}]
+            else:
+                calls=[{'id':'summary','type':'function','function':{'name':'summarize_operations','arguments':'{"answer":"Done"}'}}]
             return httpx.Response(200,json=response(None if calls else 'Done',calls))
         with patch('app.services.llm_provider.get_config',return_value=config('gemini')), patch('app.services.llm_provider.httpx.AsyncClient',side_effect=lambda **kw: original(transport=httpx.MockTransport(handle),**kw)), patch('app.agent.meridian.connect_meridian',connect):
             result=await _run('Show my tickets','',employee_api_key='employee-fixture',operator_role='employee')
@@ -226,7 +229,7 @@ class AsyncProviderTests(unittest.IsolatedAsyncioTestCase):
                 yield session
             def handle(request):
                 requests.append(json.loads(request.content))
-                calls=[{'id':'lookup','type':'function','function':{'name':'get_current_employee','arguments':'{}'}}] if len(requests)==1 else None
+                calls=[{'id':'lookup','type':'function','function':{'name':'get_current_employee','arguments':'{}'}}] if len(requests)==1 else [{'id':'summary','type':'function','function':{'name':'summarize_operations','arguments':'{"answer":"Found"}'}}]
                 payload=response(None if calls else 'Found',calls)
                 if calls:
                     payload['choices'][0]['message'].pop('content')
@@ -237,7 +240,7 @@ class AsyncProviderTests(unittest.IsolatedAsyncioTestCase):
                 result=await _run('Show my record','',employee_api_key='private-employee-token',operator_role='employee')
             self.assertEqual(result['answer'],'Found')
             self.assertEqual(session.calls,[('get_current_employee',{})])
-            self.assertEqual(requests[0]['tool_choice'],'auto')
+            self.assertEqual(requests[0]['tool_choice'],'required')
             self.assertEqual(requests[1]['messages'][-1]['role'],'tool')
             self.assertNotIn('private-employee-token',json.dumps(requests))
             if provider == 'gemini':

@@ -44,7 +44,9 @@ def search_knowledge(
 
     for query_number, query in enumerate(queries, start=1):
 
-        print(f"\nDEBUG: Search query {query_number}: {query!r}")
+        # Never log conversation text: it may contain private data and characters
+        # unsupported by a Windows redirected stdout encoding.
+        print(f"\nDEBUG: Search query {query_number}")
 
         response = index.search(
             namespace=NAMESPACE,

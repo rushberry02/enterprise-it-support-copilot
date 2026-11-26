@@ -1,6 +1,8 @@
 import json
 
 from app.services.llm_provider import LLMClient
+from app.services.cited_output import constrained_response_format
+from app.services.model_output import ModelOutputError
 
 client = LLMClient()
 
@@ -69,15 +71,21 @@ Classify this question.
         ],
         temperature=0,
         max_tokens=600,
-        response_format={"type": "json_object"}
+        response_format=constrained_response_format({
+            'type': 'object', 'additionalProperties': False, 'required': ['category', 'reason'],
+            'properties': {'category': {'type': 'string', 'enum': ['general_technical', 'internal_company', 'other']},
+                           'reason': {'type': 'string'}},
+        }, 'question_category')
     ) 
 
     result_text = response.choices[0].message.content
+    if getattr(response.choices[0], 'finish_reason', None) != 'stop':
+        raise ModelOutputError('Question classifier did not complete.')
 
     try:
         result = json.loads(result_text)
     except (json.JSONDecodeError, TypeError):
-        raise ValueError(f"Invalid classifier JSON: {result_text}")
+        raise ModelOutputError('Question classifier returned invalid JSON.') from None
 
     allowed_categories = {
         "general_technical",
@@ -85,10 +93,12 @@ Classify this question.
         "other"
     }
 
+    if not isinstance(result, dict) or not isinstance(result.get('reason', ''), str):
+        raise ModelOutputError('Invalid classifier response shape.')
     category = result.get("category")
 
     if category not in allowed_categories:
-        raise ValueError(f"Invalid question category: {category}")
+        raise ModelOutputError('Invalid question category.')
 
     return {
         "category":category,

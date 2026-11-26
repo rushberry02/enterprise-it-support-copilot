@@ -153,7 +153,8 @@ class AdminChatToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admin_read_tools_only_advertised_for_verified_admin_role(self):
         tools = [SimpleNamespace(name=name, description="Read", inputSchema={"type": "object"}) for name in ADMIN_READ_TOOLS]
-        self.assertEqual(_tool_definitions(tools, "employee"), [])
+        self.assertEqual({t['function']['name'] for t in _tool_definitions(tools, 'employee')},
+                         {'knowledge_base_lookup', 'ask_followup', 'operation_unavailable', 'summarize_operations'})
         self.assertTrue(ADMIN_READ_TOOLS <= {row["function"]["name"] for row in _tool_definitions(tools, "admin")})
 
 

@@ -3,12 +3,13 @@
 Both internal and web RAG generation now use the same gate:
 
 ```text
-Generate candidate -> validate shape/citations -> verify source support -> release answer
+Generate candidate -> validate shape/citations -> verify support and evidence use -> release answer
 ```
 
-The verifier runs by default. There is no runtime bypass flag, repair loop or
-automatic regeneration. Ticket tools and operational Meridian responses are not
-changed; this feature applies to the two knowledge-answer generators.
+The verifier runs by default, with no runtime bypass flag. A valid semantic
+rejection permits one correction using the same evidence, followed by a fresh
+verification. There is no unbounded repair loop. The source-support gate applies
+to both knowledge-answer generators; operational tools have separate controls.
 
 ## Evidence boundaries
 
@@ -17,6 +18,21 @@ Each structured claim is paired only with the source passages declared in its
 existing provider adapter, with temperature zero and a 2,048-token output budget.
 The reviewer is instructed not to borrow evidence from another claim or infer
 support from document names, URLs, topic similarity or outside knowledge.
+
+Both generators also send the current question and the full set of passages
+supplied to generation in a separate `quality_context`. The SAME model request
+checks whether the candidate ignores useful available evidence, particularly by
+answering only that information is missing. A useful partial answer can pass;
+this check does not demand every related fact or an unstated yes/no policy.
+The quality context cannot supply support for an uncited claim. That remains
+limited to its declared passages and is validated independently.
+
+An omission decision must identify 1-3 exact source excerpts. Local code validates
+their IDs and text, then retains only the source IDs in diagnostics. Malformed
+quality results fail closed. `available_evidence_omitted` permits the existing
+single correction using the same evidence, followed by fresh support AND quality
+checks. It does not add another routine model call or permit a third candidate.
+This is a model judgment about evidence use, not a completeness guarantee.
 
 The reviewer returns one indexed verdict per claim: `supported`, `unsupported`,
 or `insufficient_evidence`. All factual assertions and instructions within a claim
@@ -37,10 +53,18 @@ more precise per-claim attribution than this compatibility path.
 All claims must pass. One unsupported or insufficiently supported claim rejects
 the whole candidate; supported portions are not silently extracted. Bad JSON,
 missing/duplicate verdicts, unknown IDs, fabricated excerpts, truncation and
-provider failures also withhold the candidate. The existing clarification response
-is returned with no sources and `grounded=False`; graph status becomes
+provider failures also withhold the candidate. A supported corrected answer may
+be released after the one correction pass. Otherwise the explanation is returned
+with no answer citations and `grounded=False`; graph status becomes
 `insufficient_context`. Structurally invalid candidates are rejected before any
-verification model call. Rejections do not trigger web fallback or regeneration.
+verification model call and do not trigger correction. Provider or verifier errors
+also do not trigger semantic correction. Rejections do not trigger web fallback.
+
+Up to three exact supplied passages may be returned in a separate
+`reference_passages` field. The UI labels these as source passages, not a verified
+AI answer, and renders their text literally. Unsupported generated claims are
+never included in these passages. The passages persist with account-scoped chat
+history so users can read the available guidance without accepting rejected text.
 
 ## Diagnostics
 
@@ -49,7 +73,11 @@ fixed rejection codes, elapsed time, request count and available token usage.
 Provider failures may record an HTTP status, never its free-form message.
 Diagnostics exclude raw claims, passages and excerpts. Opt-in stage tracing adds
 `claim_verification` when it executes, including provider, timing and safe error
-metadata. Existing required-stage placeholders remain compatible.
+metadata. Existing required-stage placeholders remain compatible. The API records
+content-free request outcomes and stage metadata keyed by request ID. Questions,
+source text, credentials and raw model output are not included in these audit logs.
+`revision` metadata records whether the one correction was accepted, rejected or
+failed, including initial verdicts and token counts, but not candidate text.
 
 Candidate and context hashes/lengths remain available in generation diagnostics.
 An answer rejected by verification is never released as a successful answer.
@@ -113,3 +141,61 @@ as a quality improvement in a real deployment.
 The measured improvement is specific to these fixed candidate/evidence pairs.
 No new full 98-case RAG benchmark was run, and no general correctness percentage
 is inferred from this small set.
+
+## Lost-device follow-up investigation
+
+A subsequent synthetic follow-up after an MFA question exposed topic carryover
+and an invalid JSON candidate. Invalid structure is rejected before semantic
+verification, even though the user sees the same source-verification fallback.
+A separate earlier run recorded unsupported verdicts; its candidate text was
+not retained, so its exact cause cannot be reconstructed from those verdicts.
+
+Generation now receives the latest user request separately from conversation
+background, and is instructed to preserve device-specific conditions rather than
+assume the previous topic defines the device. Both generators and the verifier
+request JSON-schema output for the configured, live-tested Gemini
+`gemini-3.5-flash-lite` model, alongside the existing supported Groq selections.
+Other provider/model combinations retain JSON-object mode. Local shape, ID,
+excerpt and support checks still apply; no automatic retries, JSON repair,
+unsupported-claim removal or regeneration were added.
+
+The provider's structured-output mechanism is described in
+[Google's OpenAI compatibility documentation](https://ai.google.dev/gemini-api/docs/openai#structured-output).
+Schema constraints address representation, not factual correctness.
+
+Verification on 2026-11-27: **220 root tests passed**. A focused live generation
+test with two actual local passages returned four supported lost-device claims.
+A subsequent full, nonpersistent knowledge-flow test of the follow-up after MFA
+history returned `answered`, citing the lost-device incident procedure, with all
+four claims passing verification. An intermediate full run encountered Gemini
+HTTP 503 during grading; successful runs do not establish provider availability.
+Tests used synthetic history with MCP disabled and changed no accounts or tickets.
+
+## MCP planner deflection fix
+
+A later UI response told the user to consult the knowledge base rather than
+answering from it. This came from the operational MCP planner: a free-text reply
+was accepted as a final answer instead of handing the request back to retrieval.
+The earlier MCP-disabled checks did not cover this route.
+
+Clear informational requests now route to retrieval in application code before
+MCP starts. The tool loop also hands back free-text guidance deflections for these
+requests when no write was attempted. Explicit actions, mixed advice-plus-action
+requests, ticket status/history queries and live record lookups remain on the
+operational path. A write result is never discarded to reroute into knowledge.
+This is a conservative routing rule, not a comprehensive natural-language intent
+classifier or an authorization control; backend permissions remain independent.
+
+Validation on 2026-11-27: **224 root tests passed**, including an API/graph
+regression with MCP enabled and controlled retrieval/generation. A live
+MCP-enabled graph test with synthetic MFA history and the lost-device follow-up
+returned `answered`, `meridian_handled=False`, no operational tool calls, a cited
+incident procedure and four supported claims. It changed no accounts or tickets.
+
+## Current reliability workflow
+
+The broad reliability work supersedes the earlier phrase-matching shortcut:
+operational routing now uses structured handoff, clarification, limitation and
+result-summary tools for arbitrary question wording. See
+[pipeline reliability](pipeline-reliability.md) for the current behavior,
+evaluation procedure, request budgets and remaining limitations.

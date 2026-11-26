@@ -64,7 +64,7 @@ class FakeSession:
 class MeridianLoopTests(unittest.IsolatedAsyncioTestCase):
     async def test_read_tools_then_answer(self):
         session = FakeSession()
-        complete = AsyncMock(side_effect=[tool_call("get_employee", {"employee_id": 32}), {"content": "Employee 32 found"}])
+        complete = AsyncMock(side_effect=[tool_call("get_employee", {"employee_id": 32}), tool_call('summarize_operations', {'answer': 'Employee 32 found'})])
         result = await run_tool_loop(session, complete, "Show employee 32", "")
         self.assertTrue(result["meridian_handled"])
         self.assertEqual(result["status"], "answered_meridian")
@@ -104,7 +104,7 @@ class MeridianLoopTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_details_asks_without_writing(self):
         session = FakeSession()
-        result = await run_tool_loop(session, AsyncMock(return_value={"content": "Which employee is reporting the issue?"}), "Create a ticket", "")
+        result = await run_tool_loop(session, AsyncMock(return_value=tool_call('ask_followup', {'question': 'Which employee is reporting the issue?'})), "Create a ticket", "")
         self.assertTrue(result["meridian_handled"])
         self.assertIn("Which employee", result["answer"])
         self.assertEqual(session.calls, [])
@@ -167,7 +167,7 @@ class MeridianLoopTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_edit_without_replacement_text_asks_and_makes_no_write(self):
         session = FakeSession()
-        complete = AsyncMock(return_value={"content": "What would you like the new description to say?"})
+        complete = AsyncMock(return_value=tool_call('ask_followup', {'question': 'What would you like the new description to say?'}))
         result = await run_tool_loop(session, complete, "edit description", "Ticket 123")
         self.assertIn("?", result["answer"])
         self.assertEqual(session.calls, [])

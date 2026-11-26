@@ -11,7 +11,7 @@ def check_readiness():
     try:
         with capture_stages(records), stage('relevance_grading', component='readiness_json', llm=True) as event:
             selection=get_config(require_key=False)
-            response=LLMClient().chat.completions.create(
+            response=LLMClient(transient_retries=0).chat.completions.create(
                 messages=[{'role':'system','content':'Return only the requested JSON object.'},
                           {'role':'user','content':'Return exactly this JSON object: {"ready":true}'}],
                 response_format={'type':'json_object'},temperature=0,max_tokens=800)

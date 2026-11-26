@@ -14,6 +14,7 @@ class AgentState(TypedDict, total=False):
     generation_diagnostics: dict
     answer: str
     sources: list[dict]
+    reference_passages: list[dict]
     status: str
     classification: dict
     web_results: list[dict]

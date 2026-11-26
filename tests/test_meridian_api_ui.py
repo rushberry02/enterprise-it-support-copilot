@@ -6,7 +6,9 @@ from unittest.mock import Mock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
+import requests
 from app.api.main import app
+from app.services.llm_provider import LLMProviderError
 
 
 def tokens(access="private-test-access", refresh="private-test-refresh"):
@@ -21,6 +23,19 @@ def reply(data=None, status=200):
 
 
 class MeridianApiTests(unittest.TestCase):
+    def test_model_failure_returns_safe_provider_status_without_retry(self):
+        for provider_status, expected in ((429, 429), (503, 503)):
+            error = LLMProviderError('groq', status_code=provider_status)
+            with self.subTest(status=provider_status), TestClient(app) as client, \
+                 patch('app.api.main.backend_request', return_value={'id': 1, 'employee_id': 32, 'role': 'employee'}), \
+                 patch('app.api.main.agent.invoke', side_effect=error) as invoke:
+                response = client.post('/ask', json={'question': 'How do I recover MFA?'},
+                                       headers={'Authorization': 'Bearer private-test-access'})
+            self.assertEqual(response.status_code, expected)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertNotIn('private-test-access', response.text)
+            invoke.assert_called_once()
+
     def test_login_role_is_validated_and_forwarded(self):
         with TestClient(app) as client, patch("app.api.main.backend_request", return_value=tokens()) as backend:
             for role in ("employee", "admin"):
@@ -110,6 +125,29 @@ class MeridianUiTests(unittest.TestCase):
         self.assertNotIn("private-test-access", repr(page.session_state["messages"]))
         self.assertNotIn("Fixture password 2026!", repr(page.session_state))
         self.assertNotIn("Password", [field.label for field in page.text_input])
+
+    def test_rate_limit_explains_provider_limit_instead_of_ticket_failure(self):
+        page = self.sign_in(self.page())
+        response = requests.Response()
+        response.status_code = 429
+        with patch('requests.post', side_effect=requests.HTTPError(response=response)):
+            page.chat_input[0].set_value('How do I recover MFA?').run()
+        self.assertEqual(len(page.exception), 0)
+        answer = page.session_state['messages'][-1]['content']
+        self.assertIn("AI provider's usage limit", answer)
+        self.assertNotIn('could not confirm a result', answer)
+
+    def test_withheld_answer_shows_separate_plain_text_source_passages(self):
+        page=self.sign_in(self.page())
+        excerpt='Report the lost device. <script>untrusted text</script>'
+        result={'answer':'The generated answer was withheld. Could you clarify?', 'sources':[],
+                'status':'insufficient_context', 'reference_passages':[{'source_id':1,'document':'incident.md','text':excerpt}]}
+        with patch('requests.post',return_value=reply(result)):
+            page.chat_input[0].set_value('Lost device?').run()
+        self.assertEqual(len(page.exception),0)
+        self.assertIn('Read source passages (not a verified AI answer)',[e.label for e in page.expander])
+        self.assertIn(excerpt,[e.value for e in page.text])
+        self.assertEqual(page.session_state['messages'][-1]['reference_passages'][0]['text'],excerpt)
 
     def test_bad_password_stays_on_login(self):
         page = self.page().run()

@@ -34,8 +34,8 @@ class StageDiagnosticsTests(unittest.TestCase):
             calls.append('relevance_grading' if grading else 'claim_verification' if verifying else 'answer_generation')
             if fail_at==calls[-1]:
                 raise httpx.ReadTimeout(PRIVATE,request=request)
-            content = ('{"verdicts":[{"claim_id":1,"verdict":"supported","evidence":[{"source_id":1,"excerpt":"Valid for 8 hours."}]}]}'
-                       if verifying else '{"relevant":true}' if grading else
+            content = ('{"verdicts":[{"claim_id":1,"verdict":"supported","evidence":[{"source_id":1,"excerpt":"Valid for 8 hours."}]}],"answer_quality":{"uses_available_evidence":true,"omitted_evidence":[]}}'
+                       if verifying else '{"grades":[{"chunk_index":0,"contribution":"direct_answer","reason":"Useful evidence","missing_information":""}]}' if grading else
                        ('Valid for 8 hours [Source 1].' if cited else 'Valid for 8 hours.'))
             return httpx.Response(200,json=completion(content))
         search=Mock(return_value=[CHUNK])

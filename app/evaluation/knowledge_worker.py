@@ -31,8 +31,9 @@ def run(case):
                                  for chunk in state.get('raw_retrieved_chunks', state.get('retrieved_chunks', []))],
             'retained_chunk_ids': [chunk.get('id') or chunk.get('chunk_id')
                                    for chunk in state.get('retrieved_chunks', [])],
+            'grading_diagnostics': (state.get('grading_result') or {}).get('grading_diagnostics', {}),
             'chunk_grades': [{key: grade.get(key) for key in
-                             ('index', 'chunk_id', 'relevant', 'initial_relevant', 'reviewed', 'rescued')}
+                             ('index', 'chunk_id', 'relevant', 'initial_relevant', 'reviewed', 'rescued', 'review_validation_error')}
                              for grade in (state.get('grading_result') or {}).get('chunk_grades', [])],
             'retrieval_relevant': (state.get('grading_result') or {}).get('relevant'),
             'generation': state.get('generation_diagnostics', {}),

@@ -18,10 +18,12 @@ class CitedOutputTests(unittest.TestCase):
         verifier.start()
         self.addCleanup(verifier.stop)
 
-    def test_strict_output_is_limited_to_supported_groq_models(self):
+    def test_strict_output_is_limited_to_supported_provider_models(self):
         for provider, model, strict in [('groq','openai/gpt-oss-20b',True),
                                        ('groq','openai/gpt-oss-120b',True),
                                        ('groq','other-model',False),
+                                       ('gemini','gemini-3.5-flash-lite',True),
+                                       ('gemini','unknown-model',False),
                                        ('gemini','openai/gpt-oss-20b',False),
                                        ('compatible','openai/gpt-oss-20b',False)]:
             with self.subTest(provider=provider, model=model), patch('app.services.llm_provider.get_config', return_value=SimpleNamespace(provider=provider, model=model)):

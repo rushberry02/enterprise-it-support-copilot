@@ -33,12 +33,19 @@ jobs:
       - run: python -m unittest discover -s tests -p test_answer_citations.py -q
       - run: python -m unittest discover -s tests -p test_cited_output.py -q
       - run: python -m unittest discover -s tests -p test_claim_verifier.py -q
+      - run: python -m unittest discover -s tests -p test_answer_revision.py -q
+      - run: python -m unittest discover -s tests -p test_evidence_use.py -q
       - run: python -m unittest discover -s tests -p test_credential_contract.py -q
       - run: python -m unittest discover -s tests -p test_coverage_expectations.py -q
       - run: python -m unittest discover -s tests -p test_routing_investigation.py -q
+      - run: python -m unittest discover -s tests -p test_knowledge_routing.py -q
+      - run: python -m unittest discover -s tests -p test_pipeline_reliability.py -q
       - run: python -m unittest discover -s tests -p test_retrieval_filtering.py -q
+      - run: python -m unittest discover -s tests -p test_retrieval_batches.py -q
+      - run: python -m unittest discover -s tests -p test_retrieval_logging.py -q
       - run: python -m unittest discover -s tests -p test_tc032_trace.py -q
       - run: python -m unittest discover -s tests -p test_llm_provider.py -q
+      - run: python -m unittest discover -s tests -p test_model_retries.py -q
       - run: python -m unittest discover -s tests -p test_stage_diagnostics.py -q
       - run: python -m unittest discover -s tests -p test_rate_limits.py -q
       - run: python -m app.evaluation.scorecard --profile offline --output evals/reports/ci-offline

@@ -1,4 +1,4 @@
-"""Independent chunk grading and the context passed to real graph generation."""
+"""Per-chunk batch grading and the context passed to real graph generation."""
 import json
 import unittest
 from types import SimpleNamespace
@@ -16,9 +16,26 @@ def response(value, finish="stop"):
         message=SimpleNamespace(content=content), finish_reason=finish)])
 
 
-def decision(relevant):
-    return response({"relevant": relevant, "reason": "Controlled relevance.",
-                     "missing_information": ""})
+def decision(relevant, index=0):
+    return batch_decision([(index, relevant)])
+
+
+def batch_decision(pairs):
+    return response({'grades': [{'chunk_index': index, 'contribution': 'direct_answer' if relevant else 'none',
+                                'reason': 'Controlled relevance.', 'missing_information': ''}
+                               for index, relevant in pairs]})
+
+
+def uniform_decisions(relevant):
+    def complete(**kwargs):
+        chunks = json.loads(kwargs['messages'][1]['content'])['chunks']
+        return batch_decision([(c['chunk_index'], relevant) for c in chunks])
+    return complete
+
+
+def mixed_decisions():
+    return [batch_decision([(0, False), (1, True), (2, False)]),
+            batch_decision([(0, False), (2, False)])]
 
 
 class RetrievalFilteringTests(unittest.TestCase):
@@ -45,16 +62,15 @@ class RetrievalFilteringTests(unittest.TestCase):
     def test_mixed_set_is_graded_independently_and_only_useful_chunk_is_retained(self):
         before = json.loads(json.dumps(self.chunks))
         with patch.object(retrieval_grader.client.chat.completions, "create",
-                          side_effect=[decision(False), decision(False), decision(True),
-                                       decision(False), decision(False)]) as model:
+                          side_effect=mixed_decisions()) as model:
             result = retrieval_grader.grade_retrieval("Which VPN port?", self.chunks)
-        self.assertEqual(model.call_count, 5)
-        for index, call in zip((0, 0, 1, 2, 2), model.call_args_list):
-            prompt = call.kwargs["messages"][1]["content"]
-            self.assertIn("Which VPN port?", prompt)
-            self.assertIn(self.chunks[index]["text"], prompt)
-            for other in self.chunks[:index] + self.chunks[index + 1:]:
-                self.assertNotIn(other["text"], prompt)
+        self.assertEqual(model.call_count, 2)
+        initial, review = [json.loads(call.kwargs['messages'][1]['content']) for call in model.call_args_list]
+        self.assertEqual(initial['question'], 'Which VPN port?')
+        self.assertEqual([c['text'] for c in initial['chunks']], [c['text'] for c in self.chunks])
+        self.assertEqual([c['chunk_index'] for c in review['chunks']], [0, 2])
+        self.assertNotIn(self.chunks[1]['text'], str(review))
+        self.assertNotIn('Controlled relevance.', str(review))
         self.assertTrue(result["relevant"])
         self.assertEqual(result["relevant_chunks"], [self.chunks[1]])
         self.assertIs(result["relevant_chunks"][0], self.chunks[1])
@@ -62,13 +78,13 @@ class RetrievalFilteringTests(unittest.TestCase):
         self.assertEqual(self.chunks, before)
 
     def test_all_rejected_clears_context_and_routes_to_existing_fallback(self):
-        with patch.object(retrieval_grader.client.chat.completions, "create", return_value=decision(False)):
+        with patch.object(retrieval_grader.client.chat.completions, "create", side_effect=uniform_decisions(False)):
             update = graph.grade_documents({"question": "Unknown policy?", "retrieved_chunks": self.chunks})
         self.assertEqual(update["retrieved_chunks"], [])
         self.assertEqual(graph.route_after_grading(update), "fallback")
 
     def test_all_relevant_preserves_order_metadata_and_contextual_question(self):
-        with patch.object(retrieval_grader.client.chat.completions, "create", return_value=decision(True)) as model:
+        with patch.object(retrieval_grader.client.chat.completions, "create", side_effect=uniform_decisions(True)) as model:
             update = graph.grade_documents({"question": "Its port?", "contextual_question": "Previous VPN question: its port?",
                                             "retrieved_chunks": self.chunks})
         self.assertEqual(update["retrieved_chunks"], self.chunks)
@@ -103,11 +119,11 @@ class RetrievalFilteringTests(unittest.TestCase):
 
     def test_truncation_or_provider_failure_does_not_release_partial_set(self):
         with patch.object(retrieval_grader.client.chat.completions, "create",
-                          side_effect=[decision(True), response({"relevant": True}, "length")]):
+                          side_effect=[mixed_decisions()[0], response({'grades': []}, "length")]):
             with self.assertRaises(ValueError):
                 graph.grade_documents({"question": "VPN?", "retrieved_chunks": self.chunks})
         with patch.object(retrieval_grader.client.chat.completions, "create",
-                          side_effect=[decision(True), TimeoutError("Controlled timeout")]):
+                          side_effect=[mixed_decisions()[0], TimeoutError("Controlled timeout")]):
             with self.assertRaises(TimeoutError):
                 graph.grade_documents({"question": "VPN?", "retrieved_chunks": self.chunks})
 
@@ -115,8 +131,7 @@ class RetrievalFilteringTests(unittest.TestCase):
         state = {"question": "Which VPN port?", "retrieved_chunks": self.chunks,
                  "raw_retrieved_chunks": self.chunks}
         with patch.object(retrieval_grader.client.chat.completions, "create",
-                          side_effect=[decision(False), decision(False), decision(True),
-                                       decision(False), decision(False)]):
+                          side_effect=mixed_decisions()):
             state.update(graph.grade_documents(state))
         with patch.object(answer_generator.client.chat.completions, "create",
                           return_value=response("The VPN uses TCP and UDP 443 outbound [Source 1].")) as generate:
@@ -148,8 +163,7 @@ class RetrievalFilteringTests(unittest.TestCase):
         search_module = SimpleNamespace(search_knowledge=lambda *args, **kwargs: self.chunks)
         with patch.dict("sys.modules", {"app.retrieval.search_knowledge": search_module}), \
              patch.object(retrieval_grader.client.chat.completions, "create",
-                          side_effect=[decision(False), decision(False), decision(True),
-                                       decision(False), decision(False)]), \
+                          side_effect=mixed_decisions()), \
              patch.object(answer_generator.client.chat.completions, "create",
                           return_value=response("The VPN uses TCP and UDP 443 outbound [Source 1].")):
             result = run(case)
@@ -163,8 +177,9 @@ class RetrievalFilteringTests(unittest.TestCase):
 
     def test_useful_partial_answer_is_kept_without_requiring_the_other_requested_detail(self):
         chunk = self.chunks[1]
-        partial = response({"relevant": True, "reason": "Supplies the port, not the complete procedure.",
-                            "missing_information": "Firewall configuration steps."})
+        partial = response({'grades': [{"chunk_index": 0, "contribution": "partial_evidence",
+                            "reason": "Supplies the port, not the complete procedure.",
+                            "missing_information": "Firewall configuration steps."}]})
         with patch.object(retrieval_grader.client.chat.completions, "create", return_value=partial) as model:
             result = retrieval_grader.grade_retrieval("Which VPN port and how do I configure the firewall?", [chunk])
         model.assert_called_once()
@@ -174,8 +189,9 @@ class RetrievalFilteringTests(unittest.TestCase):
 
     def test_second_review_rescues_rejected_partial_evidence_with_verbatim_support(self):
         chunk = self.chunks[1]
-        review = response({"relevant": True, "reason": "Port answers one part of the question.",
-                           "supporting_excerpt": "TCP and UDP 443 outbound"})
+        review = response({'grades': [{"chunk_index": 0, "contribution": "partial_evidence",
+                           "reason": "Port answers one part of the question.", 'missing_information': '',
+                           "supporting_excerpt": "TCP and UDP 443 outbound"}]})
         with patch.object(retrieval_grader.client.chat.completions, "create",
                           side_effect=[decision(False), review]) as model:
             result = retrieval_grader.grade_retrieval("Which VPN port and how do I configure the firewall?", [chunk])
@@ -198,12 +214,23 @@ class RetrievalFilteringTests(unittest.TestCase):
         for excerpt in (None, "", "It uses port 9999.", True):
             with self.subTest(excerpt=excerpt), patch.object(
                     retrieval_grader.client.chat.completions, "create",
-                    side_effect=[decision(False), response({"relevant": True, "supporting_excerpt": excerpt})]):
-                with self.assertRaisesRegex(ValueError, "evidence present"):
-                    retrieval_grader.grade_retrieval("Which VPN port?", [self.chunks[1]])
+                    side_effect=[decision(False), response({'grades': [{'chunk_index': 0,
+                        "contribution": "partial_evidence", 'reason': '', 'missing_information': '', "supporting_excerpt": excerpt}]})]):
+                result = retrieval_grader.grade_retrieval("Which VPN port?", [self.chunks[1]])
+                self.assertFalse(result['relevant'])
+                self.assertEqual(result['chunk_grades'][0]['review_validation_error'], 'invalid_excerpt')
 
     def test_review_errors_propagate_without_accepting_ungraded_content(self):
         with patch.object(retrieval_grader.client.chat.completions, "create",
                           side_effect=[decision(False), TimeoutError("Controlled review timeout")]):
             with self.assertRaises(TimeoutError):
                 retrieval_grader.grade_retrieval("Which VPN port?", [self.chunks[1]])
+
+    def test_generation_receives_current_request_separately_from_history(self):
+        state = {'question': 'What if I lost my assigned device?',
+                 'contextual_question': 'Previous conversation: recover MFA. Current question: lost device.',
+                 'retrieved_chunks': self.chunks}
+        with patch('app.agent.graph.generate_answer', return_value={'answer': 'Fixture', 'sources': []}) as generate:
+            graph.generate_response(state)
+        self.assertEqual(generate.call_args.kwargs['current_question'], state['question'])
+        self.assertEqual(generate.call_args.args[0], state['contextual_question'])

@@ -34,5 +34,22 @@ def validate_generated_answer(answer, source_count, finish_reason):
     return citation_validation(answer, source_count, finish_reason)['accepted']
 
 
-def unsourced_answer():
-    return {'answer': "I couldn't verify an answer against the available supporting sources. Could you share the exact error or clarify the issue so I can try a more focused lookup?", 'sources': [], 'grounded': False}
+def unsourced_answer(diagnostics=None):
+    reasons = (diagnostics or {}).get('validation', {}).get('rejection_reasons', [])
+    verification = (diagnostics or {}).get('claim_verification', {})
+    if 'incomplete_generation' in reasons:
+        detail = 'The AI response was interrupted before it completed.'
+    elif 'invalid_citation_output' in reasons:
+        detail = 'The AI response did not follow the required answer format.'
+    elif verification.get('rejection_reasons') == ['verification_error']:
+        detail = 'The evidence check could not complete reliably.'
+    else:
+        detail = 'Some generated details could not be supported by the cited passages.'
+    return {'answer': detail + ' I have withheld that answer. Could you narrow the question or try again later?',
+            'sources': [], 'grounded': False}
+
+
+def reference_passages(sources, texts):
+    """Expose only supplied text, separately from unverified generated claims."""
+    return [{**source, 'text': text} for source, text in zip(sources, texts)
+            if isinstance(text, str) and text.strip()][:3]

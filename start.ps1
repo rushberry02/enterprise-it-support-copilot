@@ -42,6 +42,8 @@ if ($Check) {
 }
 
 $environment = @{
+    PYTHONUTF8 = '1'
+    PYTHONIOENCODING = 'utf-8'
     MERIDIAN_BACKEND_URL = 'http://127.0.0.1:8020'
     API_URL = 'http://127.0.0.1:8011/ask'
     COPILOT_PUBLIC_URL = 'http://localhost:8503'

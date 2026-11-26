@@ -46,9 +46,9 @@ class RoutingInvestigationTests(unittest.TestCase):
     def trace(self,name,chunk,relevant,category='general_technical'):
         answer=('The managed VPN uses TCP and UDP 443 outbound. [Source 1]'
             if name=='tc-043' else 'Check whether a public site loads to test local internet access. [Source 1]')
-        internal_grade=response(json.dumps({'relevant':relevant,'reason':'Controlled fixture decision.','missing_information':''}))
+        internal_grade=response(json.dumps({'grades':[{'chunk_index':0,'contribution':'direct_answer' if relevant else 'none','reason':'Controlled fixture decision.','missing_information':''}]}))
         classifier=response(json.dumps({'category':category,'reason':'Controlled fixture classification.'}))
-        web_grade=response(json.dumps({'relevant':True,'reason':'Controlled public context.','missing_information':''}))
+        web_grade=response(json.dumps({'grades':[{'index':0,'relevant':True}]}))
         public=[{'title':'Controlled networking reference','url':'https://vendor.example/networking','content':'Fixture supports outbound TCP and UDP 443 and local internet checks.'}]
         search=Mock(return_value=[chunk])
         with patch.dict('sys.modules',{'app.retrieval.search_knowledge':SimpleNamespace(search_knowledge=search)}), \
@@ -67,8 +67,9 @@ class RoutingInvestigationTests(unittest.TestCase):
                 if category=='general_technical':web.assert_called_once();web_search.assert_called_once()
                 else:web.assert_not_called();web_search.assert_not_called()
             prompt=grade.call_args.kwargs['messages'][1]['content']
-            self.assertIn(self.cases[name]['question'],prompt)
-            self.assertIn(chunk['text'],prompt)
+            grading_input=json.loads(prompt)
+            self.assertEqual(grading_input['question'],self.cases[name]['question'])
+            self.assertEqual(grading_input['chunks'][0]['text'],chunk['text'])
             if relevant:
                 self.assertIn(chunk['text'],internal.call_args.kwargs['messages'][1]['content'])
         self.assertNotIn(chunk['text'],json.dumps(result))

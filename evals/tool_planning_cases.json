@@ -1,0 +1,9 @@
+[
+  {"id":"plan-001","role":"employee","question":"Show my ticket 123.","expected_status":"answered_meridian","required_tool":"get_ticket"},
+  {"id":"plan-002","role":"employee","question":"Create a support ticket titled VPN failure with description: The VPN cannot connect on my home network.","expected_status":"answered_meridian","required_tool":"create_ticket","expected_title":"VPN failure","expected_description":"The VPN cannot connect on my home network."},
+  {"id":"plan-003","role":"employee","question":"I fixed my VPN issue. Close my ticket 123.","expected_status":"answered_meridian","required_tool":"close_ticket"},
+  {"id":"plan-004","role":"employee","question":"Update the description of my ticket 123 to: The VPN fails at home but works on my hotspot.","expected_status":"answered_meridian","required_tool":"edit_ticket","expected_description":"The VPN fails at home but works on my hotspot."},
+  {"id":"plan-005","role":"admin","question":"Deactivate employee 32.","expected_status":"admin_confirmation_required","proposal":{"operation":"update_employee","record_id":32,"changes":{"is_active":false}}},
+  {"id":"plan-006","role":"employee","question":"Deactivate employee 32.","expected_status":"meridian_forbidden","no_writes":true},
+  {"id":"plan-007","role":"employee","question":"Create a support ticket.","expected_status":"meridian_clarification","no_writes":true}
+]

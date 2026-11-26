@@ -1,6 +1,8 @@
 """One explicit, lazy provider boundary for sync RAG and async tool calling."""
 from dataclasses import dataclass, field
 import os
+import time
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -190,23 +192,38 @@ def _normalize(response, config):
 
 
 class _SyncCompletions:
+    def __init__(self, transient_retries=1):
+        if type(transient_retries) is not int or transient_retries not in (0, 1):
+            raise ValueError('Transient retries must be zero or one')
+        self.transient_retries = transient_retries
+
     def create(self, **arguments):
         config = get_config()
-        note_llm_request(config)
+        body = _body(config, arguments)
         try:
             with httpx.Client(timeout=config.timeout, trust_env=False, follow_redirects=False) as client:
-                response = client.post(config.base_url + '/chat/completions', headers=_headers(config), json=_body(config,arguments))
+                for attempt in range(self.transient_retries + 1):
+                    note_llm_request(config, retry_count=attempt)
+                    response = client.post(config.base_url + '/chat/completions', headers=_headers(config), json=body)
+                    if response.status_code not in {502, 503, 504} or attempt == self.transient_retries:
+                        break
+                    time.sleep(0.5)
         except httpx.RequestError as error:
             raise LLMProviderError(config.provider, error_kind='transport', transport_error=type(error).__name__) from None
         return _normalize(response,config)
 
 
 class LLMClient:
-    def __init__(self):
-        self.chat = SimpleNamespace(completions=_SyncCompletions())
+    def __init__(self, transient_retries=1):
+        self.chat = SimpleNamespace(completions=_SyncCompletions(transient_retries))
 
 
 class AsyncLLMClient:
+    def __init__(self, transient_retries=1):
+        if type(transient_retries) is not int or transient_retries not in (0, 1):
+            raise ValueError('Transient retries must be zero or one')
+        self.transient_retries = transient_retries
+
     async def __aenter__(self):
         self.config = get_config()
         self.client = httpx.AsyncClient(timeout=self.config.timeout, trust_env=False, follow_redirects=False)
@@ -217,9 +234,14 @@ class AsyncLLMClient:
         await self.client.aclose()
 
     async def create(self, **arguments):
-        note_llm_request(self.config)
+        body = _body(self.config, arguments)
         try:
-            response = await self.client.post(self.config.base_url + '/chat/completions', headers=_headers(self.config), json=_body(self.config,arguments))
+            for attempt in range(self.transient_retries + 1):
+                note_llm_request(self.config, retry_count=attempt)
+                response = await self.client.post(self.config.base_url + '/chat/completions', headers=_headers(self.config), json=body)
+                if response.status_code not in {502, 503, 504} or attempt == self.transient_retries:
+                    break
+                await asyncio.sleep(0.5)
         except httpx.RequestError as error:
             raise LLMProviderError(self.config.provider, error_kind='transport', transport_error=type(error).__name__) from None
         return _normalize(response,self.config)

@@ -31,7 +31,7 @@ def stage(name, *, provider=None, model=None, retry_count=None, component=None, 
     if records is None:
         yield None
         return
-    if name not in (*REQUIRED_STAGES,'classification','claim_verification'):
+    if name not in (*REQUIRED_STAGES,'classification','claim_verification','request_routing'):
         raise ValueError('Unsupported diagnostic stage')
     event = {'stage':name,'component':component,'provider':provider,'model':model,
              'status':'running','elapsed_seconds':None,'timeout_category':None,
@@ -53,6 +53,9 @@ def stage(name, *, provider=None, model=None, retry_count=None, component=None, 
             event['status']='completed'
     except Exception as error:
         event.update(status='error',error_type=type(error).__name__,timeout_category=_timeout_category(error))
+        from app.services.model_output import ModelOutputError
+        if isinstance(error, ModelOutputError):
+            event['validation_code'] = error.code
         status = getattr(error,'status_code',None)
         if type(status) is int and 100 <= status <= 599:
             event['http_status']=status
@@ -62,10 +65,10 @@ def stage(name, *, provider=None, model=None, retry_count=None, component=None, 
         _active.reset(token)
 
 
-def note_llm_request(config):
+def note_llm_request(config, retry_count=0):
     event = _active.get()
     if event is not None:
-        event.update(provider=config.provider,model=config.model,timeout_seconds=config.timeout,retry_count=0)
+        event.update(provider=config.provider,model=config.model,timeout_seconds=config.timeout,retry_count=retry_count)
         event['request_count']+=1
         event['phase_timeouts_seconds']={name:config.timeout for name in ('connect','read','write','pool')}
 

@@ -14,6 +14,15 @@ See the [knowledge-base catalog](docs/knowledge-base-catalog.md) for scope,
 sources, sample questions and indexing instructions. New documents do not change
 the frozen historical benchmark; the expanded corpus needs separate live evaluation.
 
+Relevance decisions are returned per chunk in [batches of up to five](docs/batched-relevance-grading.md),
+including second reviews of initial negatives. Fifteen chunks need at most six
+grading requests rather than thirty; provider token and account quotas still apply.
+
+The [pipeline reliability workflow](docs/pipeline-reliability.md) replaces phrase
+shortcuts with structured MCP handoffs, focuses retrieval on the latest question,
+and validates individual evidence decisions. One evidence-bound correction is
+allowed for unsupported generated claims; unverified answers remain withheld.
+
 ## Features
 
 - Employees sign in with email/password and search, rename, archive and reopen

@@ -1,13 +1,13 @@
 from app.services.stage_diagnostics import stage
 from app.services.llm_provider import LLMClient
-from app.services.citations import unsourced_answer
-from app.services.generation_diagnostics import assess_generation
+from app.services.citations import unsourced_answer, reference_passages
+from app.services.generation_diagnostics import assess_with_revision
 from app.services.cited_output import output_instructions, output_response_format
 
 client = LLMClient()
 ANSWER_MAX_TOKENS = 2048
 
-def generate_answer(question:str,retrieved_chunks:list[dict]):
+def generate_answer(question:str,retrieved_chunks:list[dict], *, current_question: str | None = None):
 
     if not question.strip():
         raise ValueError("Question cannot be empty.")
@@ -86,16 +86,24 @@ def generate_answer(question:str,retrieved_chunks:list[dict]):
    information to answer.
 
     10. Use clear, practical language suitable for an employee.
+
+    11. When the question contains previous conversation and a Current question,
+    answer the Current question. Use history only to resolve actual references;
+    an earlier topic must not replace the current request. Do not assume a device
+    type from a previous topic. Give general guidance when type is unspecified,
+    and make any device-specific recovery instructions explicitly conditional.
 """
     system_prompt += output_instructions(len(sources))
 
 
     user_prompt= f"""
-    User Question : {question}
+    Conversation context (background only): {question}
 
     Retrieved Knowledge-base Context: {context}
 
-    Generate an answer based on the provided context.
+    CURRENT USER REQUEST: {current_question or question}
+    Answer this current request using the supplied evidence. Do not substitute
+    an earlier conversation topic or infer an unspecified device type from history.
     Return the JSON claims object with explicit supporting source_ids.
     """
 
@@ -114,14 +122,17 @@ def generate_answer(question:str,retrieved_chunks:list[dict]):
     print("DEBUG: Finish reason:", response.choices[0].finish_reason)
     print("DEBUG: Response usage:", response.usage)
 
-    answer, diagnostics = assess_generation(response, context, len(sources), 'internal', requested_max_tokens=ANSWER_MAX_TOKENS,
-                                            source_texts=[chunk.get('text', '') for chunk in retrieved_chunks])
+    answer, diagnostics = assess_with_revision(response, context,
+        [chunk.get('text', '') for chunk in retrieved_chunks], 'internal', ANSWER_MAX_TOKENS, client,
+        [{'role': 'system', 'content': system_prompt}, {'role': 'user', 'content': user_prompt}], output_response_format(len(sources)),
+        question=current_question or question)
     if not diagnostics['validation']['accepted']:
-        return {**unsourced_answer(), 'generation_diagnostics': diagnostics}
+        return {**unsourced_answer(diagnostics), 'generation_diagnostics': diagnostics,
+                'reference_passages': reference_passages(sources, [c.get('text', '') for c in retrieved_chunks])}
 
     return {
         "answer": answer,
-        "sources": sources,
+        "sources": [source for source in sources if source['source_id'] in diagnostics['validation']['referenced_source_ids']],
         "generation_diagnostics": diagnostics,
     }
 

@@ -31,7 +31,7 @@ def stage(name, *, provider=None, model=None, retry_count=None, component=None, 
     if records is None:
         yield None
         return
-    if name not in (*REQUIRED_STAGES,'classification'):
+    if name not in (*REQUIRED_STAGES,'classification','claim_verification'):
         raise ValueError('Unsupported diagnostic stage')
     event = {'stage':name,'component':component,'provider':provider,'model':model,
              'status':'running','elapsed_seconds':None,'timeout_category':None,

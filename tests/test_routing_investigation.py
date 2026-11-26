@@ -26,6 +26,13 @@ def response(content):
 
 
 class RoutingInvestigationTests(unittest.TestCase):
+    def setUp(self):
+        # Routing fixtures deliberately isolate the new semantic gate.
+        verifier = patch('app.services.generation_diagnostics.verify_claims',
+                         return_value={'accepted': True, 'rejection_reasons': []})
+        verifier.start()
+        self.addCleanup(verifier.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.cases={c['id']:c for c in catalog() if c['id'] in ORIGINAL_HASHES}

@@ -95,7 +95,8 @@ Return the JSON claims object with explicit supporting source_ids.
         )
 
     # 6. Extract and validate answer
-    answer, diagnostics = assess_generation(response, context, len(web_results), 'web', requested_max_tokens=1500)
+    answer, diagnostics = assess_generation(response, context, len(web_results), 'web', requested_max_tokens=1500,
+                                            source_texts=[result.get('content', '')[:4000] for result in web_results])
     if not diagnostics['validation']['accepted']:
         return {**unsourced_answer(), 'generation_diagnostics': diagnostics}
 

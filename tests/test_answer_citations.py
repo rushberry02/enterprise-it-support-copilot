@@ -9,6 +9,13 @@ from app.agent.graph import generate_response, web_generate_node
 
 
 class GeneratedCitationTests(unittest.TestCase):
+    def setUp(self):
+        # Isolate citation behavior from the separately tested semantic gate.
+        verifier = patch('app.services.generation_diagnostics.verify_claims',
+                         return_value={'accepted': True, 'rejection_reasons': []})
+        verifier.start()
+        self.addCleanup(verifier.stop)
+
     def response(self, answer, finish='stop'):
         return SimpleNamespace(model='fixture', usage=None, choices=[SimpleNamespace(message=SimpleNamespace(content=answer), finish_reason=finish)])
 

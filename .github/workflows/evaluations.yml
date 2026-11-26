@@ -32,6 +32,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_knowledge_batches.py -q
       - run: python -m unittest discover -s tests -p test_answer_citations.py -q
       - run: python -m unittest discover -s tests -p test_cited_output.py -q
+      - run: python -m unittest discover -s tests -p test_claim_verifier.py -q
       - run: python -m unittest discover -s tests -p test_credential_contract.py -q
       - run: python -m unittest discover -s tests -p test_coverage_expectations.py -q
       - run: python -m unittest discover -s tests -p test_routing_investigation.py -q

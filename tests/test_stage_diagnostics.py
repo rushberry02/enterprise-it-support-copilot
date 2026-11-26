@@ -30,10 +30,14 @@ class StageDiagnosticsTests(unittest.TestCase):
         def handle(request):
             body=json.loads(request.content)
             grading='relevance grader' in body['messages'][0]['content']
-            calls.append('relevance_grading' if grading else 'answer_generation')
+            verifying='claim-support verifier' in body['messages'][0]['content']
+            calls.append('relevance_grading' if grading else 'claim_verification' if verifying else 'answer_generation')
             if fail_at==calls[-1]:
                 raise httpx.ReadTimeout(PRIVATE,request=request)
-            return httpx.Response(200,json=completion('{"relevant":true}' if grading else ('Valid for 8 hours [Source 1].' if cited else 'Valid for 8 hours.')))
+            content = ('{"verdicts":[{"claim_id":1,"verdict":"supported","evidence":[{"source_id":1,"excerpt":"Valid for 8 hours."}]}]}'
+                       if verifying else '{"relevant":true}' if grading else
+                       ('Valid for 8 hours [Source 1].' if cited else 'Valid for 8 hours.'))
+            return httpx.Response(200,json=completion(content))
         search=Mock(return_value=[CHUNK])
         if fail_at=='retrieval':
             search.side_effect=TimeoutError(PRIVATE)
@@ -43,11 +47,11 @@ class StageDiagnosticsTests(unittest.TestCase):
         self.assertNotIn('private-key',json.dumps(result))
         return result,calls
 
-    def test_all_four_stages_and_retries_are_recorded_on_success(self):
+    def test_generation_and_verification_stages_are_recorded_on_success(self):
         result,calls=self.pipeline()
         self.assertEqual(result['status'],'passed')
         stages=result['stage_diagnostics']
-        self.assertEqual([s['stage'] for s in stages],['retrieval','relevance_grading','answer_generation','citation_safeguard'])
+        self.assertEqual([s['stage'] for s in stages],['retrieval','relevance_grading','answer_generation','citation_safeguard','claim_verification'])
         self.assertTrue(all(s['status']=='completed' for s in stages))
         self.assertTrue(all(s['elapsed_seconds']>=0 for s in stages))
         self.assertEqual(stages[0]['provider'],'pinecone')
@@ -56,8 +60,17 @@ class StageDiagnosticsTests(unittest.TestCase):
         for item in stages[1:]:
             self.assertEqual((item['provider'],item['model'],item['retry_count']),('gemini','fixture-model',0))
         self.assertEqual(stages[1]['phase_timeouts_seconds']['read'],CONFIG.timeout)
-        self.assertEqual(stages[-1]['execution'],'local_validation')
-        self.assertIsNone(stages[-1]['timeout_seconds'])
+        self.assertEqual(stages[3]['execution'],'local_validation')
+        self.assertIsNone(stages[3]['timeout_seconds'])
+        self.assertEqual(stages[4]['request_count'],1)
+
+    def test_verifier_timeout_withholds_answer_and_preserves_timeout_diagnostics(self):
+        result, calls = self.pipeline('claim_verification')
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(calls, ['relevance_grading', 'answer_generation', 'claim_verification'])
+        self.assertEqual(result['stage_diagnostics'][-1]['timeout_category'], 'read')
+        generation = result['observations']['pipeline']['generation']
+        self.assertEqual(generation['validation']['rejection_reasons'], ['claim_verification_failed'])
 
     def test_retrieval_timeout_retains_failure_and_marks_other_stages_not_run(self):
         result,calls=self.pipeline('retrieval')

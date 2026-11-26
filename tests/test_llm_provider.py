@@ -121,6 +121,10 @@ class ProviderProtocolTests(unittest.TestCase):
         original=httpx.Client
         for candidate, expected in (('The pass lasts 8 hours [Source 1].','answered'),('The pass lasts 8 hours.','insufficient_context')):
             def handle(request):
+                if 'claim-support verifier' in json.loads(request.content)['messages'][0]['content']:
+                    return httpx.Response(200,json=response(json.dumps({'verdicts': [{
+                        'claim_id': 1, 'verdict': 'supported',
+                        'evidence': [{'source_id': 1, 'excerpt': 'A pass lasts 8 hours.'}]}]})))
                 return httpx.Response(200,json=response(candidate))
             with patch('app.services.llm_provider.get_config',return_value=config('gemini')), patch('app.services.llm_provider.httpx.Client',side_effect=lambda **kw: original(transport=httpx.MockTransport(handle),**kw)), redirect_stdout(io.StringIO()):
                 result=generate_response({'question':'How long?', 'retrieved_chunks':[{'id':'fixture','source':'fixture.md','text':'A pass lasts 8 hours.'}]})

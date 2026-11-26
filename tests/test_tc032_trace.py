@@ -17,6 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TemporaryAccessPassTraceTests(unittest.TestCase):
+    def setUp(self):
+        # Preserve the historical citation-stage reproduction in isolation.
+        verifier = patch('app.services.generation_diagnostics.verify_claims',
+                         return_value={'accepted': True, 'rejection_reasons': []})
+        verifier.start()
+        self.addCleanup(verifier.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.case = next(case for case in json.loads((ROOT/'evals/test_cases.json').read_text()) if case['id'] == 'tc-032')

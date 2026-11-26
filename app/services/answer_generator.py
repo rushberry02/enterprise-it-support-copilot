@@ -114,7 +114,8 @@ def generate_answer(question:str,retrieved_chunks:list[dict]):
     print("DEBUG: Finish reason:", response.choices[0].finish_reason)
     print("DEBUG: Response usage:", response.usage)
 
-    answer, diagnostics = assess_generation(response, context, len(sources), 'internal', requested_max_tokens=ANSWER_MAX_TOKENS)
+    answer, diagnostics = assess_generation(response, context, len(sources), 'internal', requested_max_tokens=ANSWER_MAX_TOKENS,
+                                            source_texts=[chunk.get('text', '') for chunk in retrieved_chunks])
     if not diagnostics['validation']['accepted']:
         return {**unsourced_answer(), 'generation_diagnostics': diagnostics}
 

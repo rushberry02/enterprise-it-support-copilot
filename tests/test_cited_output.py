@@ -11,6 +11,13 @@ from app.evaluation.scoring import score_knowledge
 
 
 class CitedOutputTests(unittest.TestCase):
+    def setUp(self):
+        # This suite isolates formatting; verifier integration has its own suite.
+        verifier = patch('app.services.generation_diagnostics.verify_claims',
+                         return_value={'accepted': True, 'rejection_reasons': []})
+        verifier.start()
+        self.addCleanup(verifier.stop)
+
     def test_strict_output_is_limited_to_supported_groq_models(self):
         for provider, model, strict in [('groq','openai/gpt-oss-20b',True),
                                        ('groq','openai/gpt-oss-120b',True),

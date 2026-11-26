@@ -6,6 +6,7 @@ import re
 from app.services.citations import citation_validation
 from app.services.stage_diagnostics import stage
 from app.services.cited_output import render_cited_output
+from app.services.claim_verifier import verify_claims
 
 _keywords = ContextVar('generation_diagnostic_keywords', default=())
 
@@ -20,7 +21,7 @@ def probe_generation(keywords):
         _keywords.reset(token)
 
 
-def assess_generation(response, context, source_count, source_kind, requested_max_tokens):
+def assess_generation(response, context, source_count, source_kind, requested_max_tokens, source_texts):
     choice = response.choices[0]
     raw = choice.message.content or ''
     finish = choice.finish_reason
@@ -58,6 +59,15 @@ def assess_generation(response, context, source_count, source_kind, requested_ma
         'requested_max_tokens': requested_max_tokens,
         'validation': validation,
     }
+    if validation['accepted']:
+        verification = verify_claims(raw, source_texts, source_kind)
+        data['claim_verification'] = verification
+        if not verification['accepted']:
+            validation['accepted'] = False
+            validation['rejection_reasons'].append('claim_verification_failed')
+    else:
+        data['claim_verification'] = {'accepted': False, 'status': 'not_run',
+                                      'rejection_reasons': [], 'request_count': 0}
     if _keywords.get():
         data['literal_expected_keyword_presence'] = {
             keyword: bool(re.search(r'(?<!\w)' + re.escape(keyword) + r'(?!\w)', answer, re.I))

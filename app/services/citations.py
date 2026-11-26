@@ -35,4 +35,4 @@ def validate_generated_answer(answer, source_count, finish_reason):
 
 
 def unsourced_answer():
-    return {'answer': "I couldn't produce a complete answer with valid supporting citations. Could you share the exact error or clarify the issue so I can try a more focused lookup?", 'sources': [], 'grounded': False}
+    return {'answer': "I couldn't verify an answer against the available supporting sources. Could you share the exact error or clarify the issue so I can try a more focused lookup?", 'sources': [], 'grounded': False}

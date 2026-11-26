@@ -23,6 +23,11 @@ def decision(relevant):
 
 class RetrievalFilteringTests(unittest.TestCase):
     def setUp(self):
+        # These fixtures test filtering, not semantic answer verification.
+        verifier = patch('app.services.generation_diagnostics.verify_claims',
+                         return_value={'accepted': True, 'rejection_reasons': []})
+        verifier.start()
+        self.addCleanup(verifier.stop)
         self.chunks = [
             {"id": "software-1", "document_id": "software_requests_and_installation",
              "source": "software_requests_and_installation.md", "section": "Software",

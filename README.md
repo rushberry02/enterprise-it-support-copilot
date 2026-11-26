@@ -46,7 +46,7 @@ flowchart TD
     Route --> Web[Tavily public technical search]
     Route --> Clarify[Clarification or scope response]
     Web --> Generate[Web grading and generation]
-    Internal --> Cite[Citation validation and rendering]
+    Internal --> Cite[Citation validation and source-support verification]
     Generate --> Cite
     API --> Memory[(SQLite conversations and session vault)]
 ```
@@ -54,8 +54,12 @@ flowchart TD
 One provider adapter serves grading, classification, generation and tool planning.
 It supports Groq, Gemini, OpenAI, Ollama and configured compatible endpoints;
 adapter support does not mean every provider/model has passed live validation.
-Generated claims carry explicit source IDs, validated before rendering citations.
-Source linkage does **not** establish semantic support for every claim.
+Generated claims carry explicit source IDs. After local citation validation, one
+additional model call checks every claim against only its cited source passages.
+Unsupported claims, insufficient evidence and verification errors withhold the
+whole answer. See [claim verification](docs/claim-verification.md) for tests,
+latency/token evaluation and limitations. This reduces unsupported-answer risk;
+it does **not** guarantee factual correctness or source freshness.
 
 Backend permissions use authenticated identity, independent of model output.
 MCP starts on demand inside the Copilot container and carries the user's token to

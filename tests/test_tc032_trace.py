@@ -63,7 +63,7 @@ class TemporaryAccessPassTraceTests(unittest.TestCase):
         self.assertEqual(generation['validation']['referenced_source_ids'], [1])
         self.assertEqual(generation['finish_reason'], 'length')
         self.assertEqual(generation['completion_tokens'], 800)
-        self.assertEqual(generation['requested_max_tokens'], 800)
+        self.assertEqual(generation['requested_max_tokens'], 2048)
         self.assertEqual(generation['reasoning_tokens'], 790)
         self.assertTrue(generation['literal_expected_keyword_presence']['8'])
         self.assertEqual(result['observations']['actual_status'], 'insufficient_context')

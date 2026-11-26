@@ -2,9 +2,10 @@ from app.services.stage_diagnostics import stage
 from app.services.llm_provider import LLMClient
 from app.services.citations import unsourced_answer
 from app.services.generation_diagnostics import assess_generation
-from app.services.cited_output import output_instructions
+from app.services.cited_output import output_instructions, output_response_format
 
 client = LLMClient()
+ANSWER_MAX_TOKENS = 2048
 
 def generate_answer(question:str,retrieved_chunks:list[dict]):
 
@@ -21,8 +22,8 @@ def generate_answer(question:str,retrieved_chunks:list[dict]):
 
     #preapre context from retrieved chunks
 
-    context_parts = [] #context_parts stores the document content that will be sent to the selected model.
-    sources = [] #sources stores source metadata that we can return alongside the answer.
+    context_parts = [] 
+    sources = [] 
 
     for  i, chunk in enumerate(retrieved_chunks,start=1):
 
@@ -105,15 +106,15 @@ def generate_answer(question:str,retrieved_chunks:list[dict]):
                 {"role": "user", "content": user_prompt}
             ],
             temperature=0.2,
-            max_tokens=800,
-            response_format={'type':'json_object'}
+            max_tokens=ANSWER_MAX_TOKENS,
+            response_format=output_response_format(len(sources))
         )
 
     print("\nDEBUG: Model:", response.model)
     print("DEBUG: Finish reason:", response.choices[0].finish_reason)
     print("DEBUG: Response usage:", response.usage)
 
-    answer, diagnostics = assess_generation(response, context, len(sources), 'internal', requested_max_tokens=800)
+    answer, diagnostics = assess_generation(response, context, len(sources), 'internal', requested_max_tokens=ANSWER_MAX_TOKENS)
     if not diagnostics['validation']['accepted']:
         return {**unsourced_answer(), 'generation_diagnostics': diagnostics}
 

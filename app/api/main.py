@@ -46,7 +46,7 @@ class RefreshRequest(BaseModel):
 
 class PasswordSetup(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    token: SecretStr = Field(min_length=32, max_length=256)
+    token: SecretStr = Field(min_length=32, max_length=2048)
     password: SecretStr = Field(min_length=12, max_length=128)
 
 

@@ -10,8 +10,11 @@ def render_password_setup(auth_url):
         del st.query_params["setup"]
     if not st.session_state.get("setup_token"):
         return
-    st.subheader("Set your password")
+    is_reset = st.session_state.setup_token.startswith("reset.")
+    st.subheader("Reset your password" if is_reset else "Set your password")
     st.caption("Choose a password with 12 to 128 characters. Your company role is assigned by IT.")
+    if is_reset:
+        st.caption("Saving your new password signs out existing sessions. This link can be used once.")
     visible = st.checkbox("Show password", key="setup_visible")
     password = st.text_input("New password", type="default" if visible else "password", key="setup_password", value=st.session_state.get("setup_password", ""), max_chars=128)
     confirm = st.text_input("Confirm password", type="default" if visible else "password", key="setup_confirm", value=st.session_state.get("setup_confirm", ""), max_chars=128)

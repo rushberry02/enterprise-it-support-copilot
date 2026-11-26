@@ -173,6 +173,8 @@ def issue_password_invitation(db: Session, employee_id: int, role: str):
 
 
 def complete_password_setup(db: Session, raw: str, password: str):
+    if raw.startswith("reset."):
+        return complete_password_reset(db, raw, password)
     from app.models import PasswordInvitation
     # Lock employee first, matching issuance and account provisioning lock order.
     employee_id = db.scalar(select(PasswordInvitation.employee_id).where(PasswordInvitation.token_hash == token_hash(raw)))
@@ -184,5 +186,49 @@ def complete_password_setup(db: Session, raw: str, password: str):
         raise HTTPException(status_code=400, detail="Setup link is invalid or expired")
     result = provision_user(db, invitation.employee_id, password, invitation.role, create_only=True, commit=False)
     invitation.used_at = now()
+    db.commit()
+    return result
+
+
+def issue_password_reset(db: Session, employee_id: int):
+    """Trusted administration only; issuance never changes existing credentials."""
+    user = db.scalar(select(User).where(User.employee_id == employee_id))
+    employee = db.get(Employee, employee_id)
+    if user is None or employee is None or not user.is_active or not employee.is_active:
+        raise HTTPException(status_code=404, detail="Active login account not found")
+    current = now()
+    expires = current + timedelta(minutes=30)
+    token = jwt.encode({"sub": str(user.id), "employee_id": employee_id,
+                        "token_use": "password_reset", "iss": ISSUER,
+                        "aud": "meridian-password-reset", "iat": current,
+                        "exp": expires, "jti": uuid4().hex,
+                        "version": hashlib.sha256(user.password_hash.encode()).hexdigest()},
+                       signing_secret(), algorithm="HS256")
+    return {"token": "reset." + token, "expires_at": expires, "email": employee.email}
+
+
+def complete_password_reset(db: Session, raw: str, password: str):
+    invalid = HTTPException(status_code=400, detail="Reset link is invalid or expired")
+    try:
+        claims = jwt.decode(raw.removeprefix("reset."), signing_secret(), algorithms=["HS256"],
+                            issuer=ISSUER, audience="meridian-password-reset",
+                            options={"require": ["sub", "employee_id", "token_use", "iat", "exp", "jti", "version"]})
+        if claims["token_use"] != "password_reset":
+            raise ValueError("Wrong purpose")
+        employee_id, user_id = int(claims["employee_id"]), int(claims["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
+        raise invalid from None
+    # Same employee-first locking as provisioning makes concurrent reset links
+    # single-use: the first reset changes the password version checked below.
+    employee = db.scalar(select(Employee).where(Employee.id == employee_id).with_for_update())
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if (employee is None or user is None or user.employee_id != employee_id
+            or not employee.is_active or not user.is_active):
+        raise invalid
+    version = hashlib.sha256(user.password_hash.encode()).hexdigest()
+    if not isinstance(claims["version"], str) or not secrets.compare_digest(version, claims["version"]):
+        raise invalid
+    # Preserve the existing role. Provisioning revokes sessions and clears lockout.
+    result = provision_user(db, employee_id, password, commit=False)
     db.commit()
     return result

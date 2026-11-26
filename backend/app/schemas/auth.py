@@ -61,4 +61,4 @@ class InvitationCreate(BaseModel):
 
 
 class PasswordSetup(PasswordSet):
-    token: SecretStr = Field(min_length=32, max_length=256)
+    token: SecretStr = Field(min_length=32, max_length=2048)

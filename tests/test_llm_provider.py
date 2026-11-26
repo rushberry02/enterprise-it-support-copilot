@@ -69,6 +69,24 @@ class ProviderConfigurationTests(unittest.TestCase):
 
 
 class ProviderProtocolTests(unittest.TestCase):
+    def test_rejected_request_reports_only_recognized_error_metadata(self):
+        from app.services.llm_provider import _normalize
+        rejected = httpx.Response(400, json={'error': {
+            'code': 'json_validate_failed', 'type': 'invalid_request_error',
+            'param': 'response_format', 'message': SECRET, 'failed_generation': SECRET}})
+        with self.assertRaises(LLMProviderError) as caught:
+            _normalize(rejected, config())
+        self.assertIn('code=json_validate_failed', str(caught.exception))
+        self.assertIn('param=response_format', str(caught.exception))
+        self.assertNotIn(SECRET, str(caught.exception))
+        for payload in ({'error': {'code': SECRET, 'type': SECRET, 'param': SECRET}},
+                        {'error': {'code': [], 'type': {}, 'param': None}},
+                        {'error': SECRET}, []):
+            with self.assertRaises(LLMProviderError) as unknown:
+                _normalize(httpx.Response(400, json=payload), config())
+            self.assertEqual(unknown.exception.provider_details, {})
+            self.assertNotIn(SECRET, str(unknown.exception))
+
     def test_read_timeout_is_distinct_from_the_outer_case_deadline_without_network(self):
         from app.evaluation.scorecard import run_knowledge
         original=httpx.Client

@@ -5,12 +5,31 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from app.services.cited_output import render_cited_output
+from app.services.cited_output import render_cited_output, output_response_format
 from app.services import answer_generator, web_answer_generator
 from app.evaluation.scoring import score_knowledge
 
 
 class CitedOutputTests(unittest.TestCase):
+    def test_strict_output_is_limited_to_supported_groq_models(self):
+        for provider, model, strict in [('groq','openai/gpt-oss-20b',True),
+                                       ('groq','openai/gpt-oss-120b',True),
+                                       ('groq','other-model',False),
+                                       ('gemini','openai/gpt-oss-20b',False),
+                                       ('compatible','openai/gpt-oss-20b',False)]:
+            with self.subTest(provider=provider, model=model), patch('app.services.llm_provider.get_config', return_value=SimpleNamespace(provider=provider, model=model)):
+                actual = output_response_format(2)
+            if strict:
+                self.assertEqual(actual['type'], 'json_schema')
+                self.assertTrue(actual['json_schema']['strict'])
+                schema = actual['json_schema']['schema']
+                claim = schema['properties']['claims']['items']
+                self.assertFalse(schema['additionalProperties'])
+                self.assertFalse(claim['additionalProperties'])
+                self.assertEqual(claim['properties']['source_ids']['items']['enum'], [1,2])
+            else:
+                self.assertEqual(actual, {'type':'json_object'})
+
     def response(self, content, finish='stop'):
         return SimpleNamespace(model='fixture',usage=None,choices=[SimpleNamespace(message=SimpleNamespace(content=content),finish_reason=finish)])
 
@@ -41,7 +60,7 @@ class CitedOutputTests(unittest.TestCase):
 
     def test_real_generators_render_then_enforce_unchanged_guard_without_retry(self):
         private='private-policy employee@example.invalid'
-        inputs=[(answer_generator,answer_generator.generate_answer,[{'id':'one','source':'policy.md','text':private}],800),
+        inputs=[(answer_generator,answer_generator.generate_answer,[{'id':'one','source':'policy.md','text':private}],2048),
                 (web_answer_generator,web_answer_generator.generate_web_answer,[{'title':'Vendor','url':'https://vendor.example','content':private}],1500)]
         raw=json.dumps({'claims':[{'text':'Supported claim.','source_ids':[1]}]})
         for module,generate,context,budget in inputs:
@@ -49,10 +68,10 @@ class CitedOutputTests(unittest.TestCase):
                     (json.dumps({'claims':[{'text':'Claim.','source_ids':[99]}]}),'stop',False),
                     (json.dumps({'claims':[{'text':'Claim [Source 99].','source_ids':[1]}]}),'stop',False),
                     ('Claim without attribution.','stop',False)]:
-                with self.subTest(module=module.__name__,finish=finish,content=content), patch.object(module.client.chat.completions,'create',return_value=self.response(content,finish)) as request, redirect_stdout(io.StringIO()) as output, patch('socket.socket.connect',side_effect=AssertionError('Network forbidden')):
+                with self.subTest(module=module.__name__,finish=finish,content=content), patch.object(module.client.chat.completions,'create',return_value=self.response(content,finish)) as request, patch('app.services.llm_provider.get_config',return_value=SimpleNamespace(provider='groq',model='openai/gpt-oss-20b')), redirect_stdout(io.StringIO()) as output, patch('socket.socket.connect',side_effect=AssertionError('Network forbidden')):
                     result=generate('What should I do?',context)
                 request.assert_called_once()
-                self.assertEqual(request.call_args.kwargs['response_format'],{'type':'json_object'})
+                self.assertEqual(request.call_args.kwargs['response_format']['type'],'json_schema')
                 self.assertEqual(request.call_args.kwargs['max_tokens'],budget)
                 self.assertEqual(bool(result.get('grounded',True)),accepted)
                 if accepted:

@@ -78,6 +78,30 @@ class MeridianLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["meridian_handled"])
         self.assertEqual(session.calls, [])
 
+    async def test_knowledge_marker_after_identity_read_routes_back(self):
+        from app.agent.meridian import route_after_meridian
+        session = FakeSession()
+        complete = AsyncMock(side_effect=[tool_call('get_current_employee'),
+                                         {'content': 'NO_MERIDIAN_REQUEST'}])
+        result = await run_tool_loop(session, complete, 'How do I recover MFA?', '')
+        self.assertFalse(result['meridian_handled'])
+        self.assertEqual(route_after_meridian(result), 'retrieve')
+        self.assertEqual(result['meridian_tools'], ['get_current_employee'])
+        self.assertNotIn('answer', result)
+        self.assertEqual(session.calls, [('get_current_employee', {})])
+
+    async def test_marker_after_write_preserves_confirmed_result_without_retry(self):
+        session = FakeSession()
+        complete = AsyncMock(side_effect=[tool_call('create_ticket', {'employee_id': 32}),
+                                         {'content': 'NO_MERIDIAN_REQUEST'}])
+        result = await run_tool_loop(session, complete, 'Create a ticket', '')
+        self.assertTrue(result['meridian_handled'])
+        self.assertEqual(result['status'], 'answered_meridian')
+        self.assertIn('123', result['answer'])
+        self.assertIn('successful write is confirmed', result['answer'])
+        self.assertNotIn('NO_MERIDIAN_REQUEST', result['answer'])
+        self.assertEqual(session.calls, [('create_ticket', {'employee_id': 32})])
+
     async def test_missing_details_asks_without_writing(self):
         session = FakeSession()
         result = await run_tool_loop(session, AsyncMock(return_value={"content": "Which employee is reporting the issue?"}), "Create a ticket", "")

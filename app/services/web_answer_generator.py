@@ -4,7 +4,7 @@ from app.services.stage_diagnostics import stage
 from app.services.llm_provider import LLMClient
 from app.services.citations import unsourced_answer
 from app.services.generation_diagnostics import assess_generation
-from app.services.cited_output import output_instructions
+from app.services.cited_output import output_instructions, output_response_format
 
 client = LLMClient()
 
@@ -91,7 +91,7 @@ Return the JSON claims object with explicit supporting source_ids.
             ],
             temperature=0.2,
             max_tokens=1500,
-            response_format={'type':'json_object'}
+            response_format=output_response_format(len(web_results))
         )
 
     # 6. Extract and validate answer

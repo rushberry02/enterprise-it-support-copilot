@@ -3,6 +3,35 @@ import json
 import re
 
 
+def output_response_format(source_count):
+    """Use constrained decoding only on explicitly supported provider/models."""
+    from app.services.llm_provider import get_config
+    config = get_config(require_key=False)
+    if config.provider != 'groq' or config.model not in {'openai/gpt-oss-20b', 'openai/gpt-oss-120b'}:
+        return {'type': 'json_object'}
+    return {
+        'type': 'json_schema',
+        'json_schema': {
+            'name': 'cited_answer', 'strict': True,
+            'schema': {
+                'type': 'object', 'additionalProperties': False,
+                'required': ['claims'],
+                'properties': {'claims': {
+                    'type': 'array', 'items': {
+                        'type': 'object', 'additionalProperties': False,
+                        'required': ['text', 'source_ids'],
+                        'properties': {
+                            'text': {'type': 'string'},
+                            'source_ids': {'type': 'array', 'items': {
+                                'type': 'integer', 'enum': list(range(1, source_count + 1))}},
+                        },
+                    },
+                }},
+            },
+        },
+    }
+
+
 def output_instructions(source_count):
     return (
         '\nNever request, reveal, or repeat secret credentials. Explain recovery or '

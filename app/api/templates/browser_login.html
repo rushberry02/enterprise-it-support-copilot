@@ -2,22 +2,29 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in to IT Support Copilot</title>
 <style nonce="$nonce">
-body{font-family:Arial,sans-serif;color:#30333f;margin:24px 12px;background:white}form{max-width:680px;margin:0 auto}
-.roles{display:flex;gap:24px;margin:16px 0 24px}.field{display:block;margin:16px 0 8px}
-input[type=email],input[type=password],input[type=text]{box-sizing:border-box;width:100%;border:1px solid #d5d8de;background:#f3f4f7;border-radius:8px;padding:14px;font-size:16px}
-button{padding:12px 24px;margin-top:24px;border:1px solid #d5d8de;border-radius:8px;background:white;font-size:16px;cursor:pointer}button:hover{border-color:#ff4b4b;color:#e03b3b}
-.error{color:#aa2020}.note{color:#666;font-size:14px;line-height:1.5}.show{display:block;margin-top:16px}
+*{box-sizing:border-box}body{font-family:"Source Sans Pro",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#31333f;margin:0;background:white;font-size:16px;line-height:1.6}form{max-width:736px;margin:0 auto;padding:6rem 1.5rem 3rem}
+h1{font-size:40px;line-height:1.2;font-weight:700;margin:0 0 24px;letter-spacing:-1px}h2{font-size:28px;line-height:1.2;margin:32px 0 24px}p{margin:0 0 16px}
+.roles{display:flex;flex-wrap:wrap;gap:24px;margin:8px 0 20px}.roles label,.show{display:flex;gap:8px;align-items:center}.field{display:block;margin:20px 0 8px;font-size:14px}
+input[type=radio],input[type=checkbox]{accent-color:#ff4b4b;width:17px;height:17px;margin:0}input[type=email],input[type=password],input[type=text]{width:100%;border:1px solid transparent;background:#f0f2f6;border-radius:8px;padding:10px 12px;font:inherit;min-height:42px}input:focus-visible{outline:2px solid #ff4b4b;outline-offset:1px}
+button{padding:6px 12px;margin:20px 0 16px;border:1px solid #d5d8de;border-radius:8px;background:white;font:inherit;cursor:pointer}button:hover{border-color:#ff4b4b;color:#ff4b4b}
+.error{color:#c12626;background:#fff0f0;border-radius:8px;padding:12px}.error:empty{display:none}.note{color:#808495;font-size:14px;line-height:1.6}.show{margin:24px 0 16px}.choice{font-size:14px;margin-bottom:8px}@media(max-width:600px){form{padding-top:3rem}h1{font-size:34px}}
 </style></head><body>
 <form method="post" action="$auth/login" target="_top">
-<h1>IT Support Copilot</h1><p class="note">Sign in with your work email. You will return to chat automatically.</p>
+<h1>IT Support Copilot</h1><p class="note">Your workplace IT assistant</p>
+<h2>Sign in</h2><p class="choice">Choose your login</p>
 <input type="hidden" name="csrf" value="$csrf">
 <div class="roles"><label><input type="radio" name="role" value="employee" $employee> Employee login</label>
 <label><input type="radio" name="role" value="admin" $admin> Admin login</label></div>
+<p id="role-help" class="note">Chat with IT support and manage your own tickets.</p>
 <p class="error" role="alert">$message</p>
+<label class="show"><input id="show" type="checkbox"> Show password</label>
 <label class="field" for="email">Work email</label><input id="email" name="email" type="email" autocomplete="username" required maxlength="254">
 <label class="field" for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
-<label class="show"><input id="show" type="checkbox"> Show password</label>
-<button type="submit">Sign in</button><p class="note">Stay signed in on this browser until you sign out or your session expires. On shared computers, always sign out.</p>
+<button type="submit">Sign in</button><p class="note">First time here? Ask IT for a password setup link, then choose your password in this app.</p>
 </form>
-<script nonce="$nonce">document.getElementById('show').addEventListener('change',function(){document.getElementById('password').type=this.checked?'text':'password';});</script>
+<script nonce="$nonce">
+document.getElementById('show').addEventListener('change',function(){document.getElementById('password').type=this.checked?'text':'password';});
+function updateRole(){document.getElementById('role-help').textContent=document.querySelector('input[name="role"]:checked').value==='admin'?'Manage tickets, employees, and devices.':'Chat with IT support and manage your own tickets.';}
+document.querySelectorAll('input[name="role"]').forEach(function(input){input.addEventListener('change',updateRole);});updateRole();
+</script>
 </body></html>

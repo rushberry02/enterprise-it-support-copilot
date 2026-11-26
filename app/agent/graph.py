@@ -35,6 +35,7 @@ def credential_boundary(state: AgentState) -> dict:
         return {'credential_request_blocked':False}
     return {'credential_request_blocked':True, 'answer':REFUSAL,
             'status':'insufficient_context', 'sources':[], 'retrieved_chunks':[],
+            'raw_retrieved_chunks':[],
             'web_results':[], 'grading_result':{}, 'web_grading_result':{},
             'generation_diagnostics':{}, 'classification':{},
             'meridian_handled':False, 'meridian_tools':[], 'admin_proposal':None}
@@ -89,7 +90,8 @@ def retrieve_documents(state: AgentState) -> dict:
 
     return {
         "contextual_question": contextual_question,
-        "retrieved_chunks": retrieved_chunks
+        "retrieved_chunks": retrieved_chunks,
+        "raw_retrieved_chunks": retrieved_chunks,
     }
 
 #Node2 grade the retrieved documents
@@ -103,8 +105,11 @@ def grade_documents(state:AgentState)->dict:
             retrieved_chunks
         )
 
+    relevant_chunks = grading_result["relevant_chunks"]
     return {
-        "grading_result":grading_result
+        "grading_result": {key: value for key, value in grading_result.items()
+                           if key != "relevant_chunks"},
+        "retrieved_chunks": relevant_chunks,
     }
 
 def classify_question_node(state:AgentState):

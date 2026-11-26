@@ -9,6 +9,7 @@ class AgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
 
     retrieved_chunks: list[dict]
+    raw_retrieved_chunks: list[dict]
     grading_result: dict
     generation_diagnostics: dict
     answer: str

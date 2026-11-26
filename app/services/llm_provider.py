@@ -86,13 +86,38 @@ def get_config(require_key=True):
 
 
 class LLMProviderError(RuntimeError):
-    def __init__(self, provider, status_code=None, headers=None, error_kind='http_status', transport_error=None):
+    def __init__(self, provider, status_code=None, headers=None, error_kind='http_status', transport_error=None, provider_details=None):
         self.status_code = status_code
         self.error_kind = error_kind
         self.transport_error = transport_error
+        self.provider_details = provider_details or {}
         allowed = {'retry-after', 'x-ratelimit-reset-tokens', 'x-ratelimit-reset-requests', 'date'}
         self.reset_headers = {k.lower():str(v)[:128] for k,v in (headers or {}).items() if k.lower() in allowed}
-        super().__init__(f'{provider} completion failed' + (f' (HTTP {status_code})' if status_code else ''))
+        details = ', '.join(f'{key}={value}' for key, value in self.provider_details.items())
+        super().__init__(f'{provider} completion failed' + (f' (HTTP {status_code})' if status_code else '') + (f' [{details}]' if details else ''))
+
+
+def _safe_provider_details(response):
+    """Retain recognized error metadata, never free-form messages or generations."""
+    allowed = {
+        'code': {'json_validate_failed', 'tool_use_failed', 'context_length_exceeded',
+                 'rate_limit_exceeded', 'insufficient_quota', 'model_not_found',
+                 'invalid_api_key', 'invalid_value', 'unsupported_value',
+                 'unsupported_parameter', 'invalid_request_error'},
+        'type': {'invalid_request_error', 'rate_limit_error', 'tokens', 'requests',
+                 'authentication_error', 'server_error'},
+        'param': {'response_format', 'max_tokens', 'max_completion_tokens',
+                  'temperature', 'model', 'messages', 'tools', 'tool_choice',
+                  'reasoning_effort'},
+    }
+    try:
+        error = response.json().get('error')
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(error, dict):
+        return {}
+    return {key: error[key] for key, values in allowed.items()
+            if isinstance(error.get(key), str) and error[key] in values}
 
 
 def _body(config, arguments):
@@ -129,7 +154,8 @@ def tool_call_for_history(call):
 
 def _normalize(response, config):
     if not 200 <= response.status_code < 300:
-        raise LLMProviderError(config.provider, response.status_code, response.headers)
+        raise LLMProviderError(config.provider, response.status_code, response.headers,
+                               provider_details=_safe_provider_details(response))
     try:
         data = response.json()
         choices = data['choices']

@@ -183,7 +183,7 @@ async def run_tool_loop(session, complete, question: str, context: str, max_roun
         {"role": "system", "content": ADMIN_SYSTEM_PROMPT if operator_role == "admin" else SYSTEM_PROMPT},
         {"role": "user", "content": f"Conversation context:\n{context}\n\nCURRENT user request:\n{question}"},
     ]
-    handled, trace, write_results, observations = False, [], {}, []
+    trace, write_results, observations = [], {}, []
     for _ in range(max_rounds):
         try:
             message = await complete(messages, definitions)
@@ -202,13 +202,25 @@ async def run_tool_loop(session, complete, question: str, context: str, max_roun
         calls = message.get("tool_calls") or []
         if not calls:
             content = message.get("content") or ""
-            if not handled and content.strip() == "NO_MERIDIAN_REQUEST":
-                return {"meridian_handled": False, "meridian_tools": []}
+            if content.strip() == "NO_MERIDIAN_REQUEST":
+                # A read-only identity lookup does not make this an operational
+                # request. The knowledge workflow may still answer the question.
+                if not any(name in WRITE_TOOLS for name in trace):
+                    return {"meridian_handled": False, "meridian_tools": trace}
+                # Never hide a write result or reroute into another operation.
+                results = "\n\n".join(f"{name}: {text}" for name, text, _ in observations[-3:])
+                confirmed = any(name in WRITE_TOOLS and not failed for name, _, failed in observations)
+                return {
+                    "meridian_handled": True,
+                    "answer": "The model could not finish its summary. These operations already returned results:\n\n"
+                    + results + ("\n\nThe successful write is confirmed; do not repeat it." if confirmed else "\n\nNo ticket change is confirmed by these lookups."),
+                    "sources": [], "status": "answered_meridian" if confirmed else "meridian_partial",
+                    "meridian_tools": trace,
+                }
             return {
                 "meridian_handled": True, "answer": content or "Please specify the employee, device, or ticket you need.",
                 "sources": [], "status": "answered_meridian", "meridian_tools": trace,
             }
-        handled = True
         messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
         for call in calls:
             name = call["function"]["name"]

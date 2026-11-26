@@ -24,7 +24,10 @@ def score_knowledge(case, state):
     chunks = state.get("retrieved_chunks", [])
     sources = state.get("sources", [])
     expected = set(case.get("expected_document_ids", []))
-    retrieved = {document_id(chunk.get("document_id")) for chunk in chunks}
+    # Retrieval recall measures search output; citation resolution uses only the
+    # retained context that was actually available to generation.
+    retrieved = {document_id(chunk.get("document_id"))
+                 for chunk in state.get("raw_retrieved_chunks", chunks)}
     chunk_ids = {chunk.get("id"): document_id(chunk.get("document_id")) for chunk in chunks if chunk.get("id")}
     referenced = citation_numbers(answer)
     by_id = {source.get("source_id"): source for source in sources if type(source.get("source_id")) is int}
